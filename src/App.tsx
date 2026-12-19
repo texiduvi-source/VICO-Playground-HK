@@ -38,8 +38,10 @@ import {
   BookUser,
   Flame,
   Gauge,
+  PanelBottom,
   PanelLeft,
   PanelRight,
+  SlidersHorizontal,
   Eye,
   EyeOff,
 } from 'lucide-react';
@@ -239,8 +241,11 @@ export default function App() {
     kind: QuizTriggerKind;
   } | null>(null);
   const [answeredQuizCount, setAnsweredQuizCount] = useState(0);
+  const [quizStreak, setQuizStreak] = useState(0);
+  const [quizFocusIdx, setQuizFocusIdx] = useState(0);
   const activePromptZoneKeyRef = useRef<string | null>(null);
   const usedQuizIdsRef = useRef<Set<string>>(new Set());
+  const menuDockMode: 'bottom' | 'left' | 'right' = profile.hudDockMode ?? 'bottom';
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -270,11 +275,113 @@ export default function App() {
       const round = buildShuffledQuizRound(zone.kind, usedQuizIdsRef.current, zone.speakerName, zone.venueName);
       usedQuizIdsRef.current.add(round.id);
       setCantoneseQuiz({ zoneKey: zone.key, round, selectedIdx: null, kind: zone.kind });
+      setQuizFocusIdx(0);
       if (profileRef.current.localVoicesEnabled !== false) {
         speakText(round.questionZh, 'zh-HK');
       }
     }
   }, [hud.localPromptZone, activeModal, coopModalOpen, gamesModalOpen, legoModalOpen, photoModeActive, saveState.cameraMode]);
+
+  const handleSelectQuizOption = useCallback(
+    (idx: number): void => {
+      if (!cantoneseQuiz) return;
+      const opt = cantoneseQuiz.round.options[idx];
+      if (!opt) return;
+      unlockAudio();
+      speakText(opt.zh, 'zh-HK');
+      setQuizFocusIdx(idx);
+      if (cantoneseQuiz.selectedIdx === null) {
+        setAnsweredQuizCount((c) => c + 1);
+        if (opt.isCorrect) {
+          soundEngine.playFfxvConfirm();
+          setQuizStreak((s) => s + 1);
+          const streakBonus = Math.min(20, quizStreak * 3);
+          const xpGain = 15 + streakBonus;
+          const hkdGain = 8 + Math.round(streakBonus * 0.5);
+          setSaveState((prev) => {
+            const next: SaveStateRecord = {
+              ...prev,
+              xp: prev.xp + xpGain,
+              octopusBalance: Number((prev.octopusBalance + hkdGain).toFixed(1)),
+            };
+            persistSaveState(next).catch(() => undefined);
+            return next;
+          });
+          showToast(
+            quizStreak >= 1
+              ? `Correcto · Racha x${quizStreak + 1} · +${xpGain} XP · +HK$${hkdGain}`
+              : `Correcto · +${xpGain} XP · +HK$${hkdGain}`
+          );
+        } else {
+          soundEngine.playFfxvError();
+          setQuizStreak(0);
+          showToast('Escucha la pronunciación correcta marcada en verde');
+        }
+      } else {
+        soundEngine.playFfxvCursor();
+      }
+      setCantoneseQuiz((prev) => (prev ? { ...prev, selectedIdx: idx } : prev));
+    },
+    [cantoneseQuiz, quizStreak, showToast]
+  );
+
+  const handleNextQuizQuestion = useCallback((): void => {
+    if (!cantoneseQuiz) return;
+    unlockAudio();
+    soundEngine.playFfxvCursor();
+    if (usedQuizIdsRef.current.size >= CANTONESE_QUIZ_500.length) {
+      usedQuizIdsRef.current.clear();
+    }
+    const nextRound = buildShuffledQuizRound(
+      cantoneseQuiz.kind,
+      usedQuizIdsRef.current,
+      cantoneseQuiz.round.speakerName,
+      cantoneseQuiz.round.venueName
+    );
+    usedQuizIdsRef.current.add(nextRound.id);
+    setCantoneseQuiz({
+      zoneKey: cantoneseQuiz.zoneKey,
+      round: nextRound,
+      selectedIdx: null,
+      kind: cantoneseQuiz.kind,
+    });
+    setQuizFocusIdx(0);
+    speakText(nextRound.questionZh, 'zh-HK');
+  }, [cantoneseQuiz]);
+
+  const quizOverlayVisible = Boolean(
+    cantoneseQuiz &&
+      !activeModal &&
+      !coopModalOpen &&
+      !gamesModalOpen &&
+      !legoModalOpen &&
+      !photoModeActive &&
+      !hud.inVehicleName &&
+      !hud.operatingCrane &&
+      saveState.cameraMode !== 'drone'
+  );
+
+  useEffect(() => {
+    if (!quizOverlayVisible || !cantoneseQuiz) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+        const idx = Number(e.key) - 1;
+        if (cantoneseQuiz.round.options[idx]) {
+          e.preventDefault();
+          handleSelectQuizOption(idx);
+        }
+      } else if (e.key === 'Enter' && cantoneseQuiz.selectedIdx !== null) {
+        e.preventDefault();
+        handleNextQuizQuestion();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quizOverlayVisible, cantoneseQuiz, handleSelectQuizOption, handleNextQuizQuestion]);
 
   // Real Resumable GGUF Downloader (2GB+ Range streaming with auto-pause & auto-resume)
   const startOrResumeGgufDownload = useCallback(
@@ -440,10 +547,15 @@ export default function App() {
       npcChatsRef.current = histMap;
 
       try {
-        await preloadAllGameAssets(prof.graphicsQuality || 'medium', (pct, detail) => {
-          setPreloadProgress(pct);
-          setPreloadDetail(detail);
-        });
+        await Promise.race([
+          preloadAllGameAssets(prof.graphicsQuality || 'medium', (pct, detail) => {
+            setPreloadProgress(pct);
+            setPreloadDetail(detail);
+          }),
+          new Promise<void>((resolve) => {
+            window.setTimeout(resolve, 9000);
+          }),
+        ]);
       } catch {
         // Fallback smoothly if WebGL/canvas cache warms partially
       }
@@ -799,6 +911,43 @@ export default function App() {
     await persistUserProfile(profile);
     soundEngine.playSoftTone(740);
     showToast(copy.savedToast);
+  };
+
+  const handleSafeReload = async (): Promise<void> => {
+    try {
+      const t = worldRef.current?.getPlayerTransform();
+      const next: SaveStateRecord = {
+        ...saveState,
+        playerPos: t ? { x: t.x, y: t.y, z: t.z } : saveState.playerPos,
+        playerYaw: t ? t.yaw : saveState.playerYaw,
+        currentZone: t ? t.zone : saveState.currentZone,
+        updatedAt: Date.now(),
+      };
+      await Promise.race([
+        Promise.all([persistSaveState(next), persistUserProfile(profile)]),
+        new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 1200);
+        }),
+      ]);
+    } catch {
+      // Reload even if storage is locked
+    }
+    window.location.reload();
+  };
+
+  const cycleMenuDock = (): void => {
+    soundEngine.playFfxvCursor();
+    const nextDock: 'bottom' | 'left' | 'right' =
+      menuDockMode === 'bottom' ? 'left' : menuDockMode === 'left' ? 'right' : 'bottom';
+    setDockCollapsed(false);
+    handleUpdateProfile({ ...profile, hudDockMode: nextDock });
+    showToast(
+      nextDock === 'bottom'
+        ? 'Menú anclado abajo'
+        : nextDock === 'left'
+        ? 'Menú anclado a la izquierda'
+        : 'Menú anclado a la derecha'
+    );
   };
 
   const handleExportBackup = async () => {
@@ -1532,9 +1681,21 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setBydPanelOpen(true)}
+            onClick={handleSafeReload}
+            title="Guardar y recargar si se traba"
+            className="p-1.5 rounded-xl bg-[#0b101b]/90 hover:bg-slate-800 border border-[#d0ae66]/45 text-[#f6e2ad] cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playFfxvCursor();
+              setBydPanelOpen(true);
+            }}
             title="Concesionario BYD & Misiones 4 Respuestas"
-            className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-sky-400/45 text-[10px] font-bold text-sky-300 cursor-pointer whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-xl bg-[#0b101b]/90 hover:bg-slate-800 border border-[#d0ae66]/55 text-[10px] font-bold text-[#f6e2ad] cursor-pointer whitespace-nowrap"
           >
             BYD · 4R
           </button>
@@ -1946,149 +2107,145 @@ export default function App() {
         );
       })()}
 
-      {/* 3E. CANTONESE SITUATIONAL MINI QUIZ POP-UP (BOTTOM-RIGHT, 500 QUESTIONS + TTS + JYUTPING/EN/ES) */}
-      {cantoneseQuiz &&
-        !activeModal &&
-        !coopModalOpen &&
-        !gamesModalOpen &&
-        !legoModalOpen &&
-        !photoModeActive &&
-        !hud.inVehicleName &&
-        !hud.operatingCrane &&
-        saveState.cameraMode !== 'drone' && (
-          <div className="fixed bottom-20 right-4 z-30 w-[348px] max-w-[calc(100vw-24px)] max-h-[62vh] overflow-y-auto rounded-2xl bg-[#090d16]/95 border border-amber-400/60 shadow-2xl p-3 text-xs text-slate-100 space-y-2 backdrop-blur-md">
-            <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2">
+      {/* 3E. CANTONESE SITUATIONAL MINI QUIZ POP-UP — FINAL FANTASY XV STYLE */}
+      {quizOverlayVisible && cantoneseQuiz && (
+        <div
+          className={`fixed bottom-20 ${
+            menuDockMode === 'right' ? 'left-4' : 'right-4'
+          } z-30 ffxv-panel ffxv-enter w-[356px] max-w-[calc(100vw-24px)] max-h-[64vh] overflow-y-auto p-3.5 text-xs text-slate-100 space-y-2.5`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="ffxv-diamond" aria-hidden="true" />
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-bold text-amber-300 truncate">{cantoneseQuiz.round.speakerName}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-[10px] font-mono-num text-cyan-200">
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="font-ffxv font-bold text-[#f6e2ad] truncate">
+                    {cantoneseQuiz.round.speakerName}
+                  </span>
+                  <span className="text-slate-500" aria-hidden="true">·</span>
+                  <span className="font-mono-num text-[#8ec8ff] shrink-0">
                     {answeredQuizCount}/{CANTONESE_QUIZ_500.length}
                   </span>
+                  {quizStreak >= 2 && (
+                    <>
+                      <span className="text-slate-500" aria-hidden="true">·</span>
+                      <span className="font-mono-num font-bold text-emerald-300 shrink-0">
+                        x{quizStreak}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <p className="text-[10px] text-slate-400 truncate">{cantoneseQuiz.round.venueName}</p>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    unlockAudio();
-                    speakText(cantoneseQuiz.round.questionZh, 'zh-HK');
-                  }}
-                  title="Escuchar pregunta en cantonés"
-                  className="p-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-300 cursor-pointer"
-                >
-                  <Volume2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCantoneseQuiz(null)}
-                  title="Cerrar"
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
             </div>
-
-            <div className="rounded-xl bg-slate-900/90 border border-slate-700/70 p-2.5 space-y-1">
-              <p className="text-sm font-bold text-amber-200 leading-snug">{cantoneseQuiz.round.questionZh}</p>
-              <p className="text-[11px] font-medium text-cyan-300 leading-snug">{cantoneseQuiz.round.questionJyutping}</p>
-              <p className="text-[11px] text-slate-200 leading-snug">{cantoneseQuiz.round.questionEn}</p>
-              <p className="text-[11px] text-slate-400 leading-snug">{cantoneseQuiz.round.questionEs}</p>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudio();
+                  speakText(cantoneseQuiz.round.questionZh, 'zh-HK');
+                }}
+                title="Escuchar pregunta en cantonés"
+                className="p-1.5 border border-[#5eb8ff]/45 bg-[#122036]/90 hover:bg-[#1a2e4d] text-[#8ec8ff] cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playFfxvCursor();
+                  setCantoneseQuiz(null);
+                }}
+                title="Cerrar"
+                className="p-1.5 border border-[#d0ae66]/35 bg-slate-900/90 hover:bg-slate-800 text-[#f6e2ad] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
+          </div>
 
-            <div className="space-y-1.5">
-              {cantoneseQuiz.round.options.map((opt, idx) => {
-                const answered = cantoneseQuiz.selectedIdx !== null;
-                const isSelected = cantoneseQuiz.selectedIdx === idx;
-                let btnTone = 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-100';
-                if (answered) {
-                  if (opt.isCorrect) {
-                    btnTone = 'bg-emerald-500/25 border-emerald-400 text-emerald-100';
-                  } else if (isSelected) {
-                    btnTone = 'bg-rose-500/25 border-rose-400 text-rose-100';
-                  } else {
-                    btnTone = 'bg-slate-900/50 border-slate-800 text-slate-400';
-                  }
+          <div className="ffxv-gold-rule" />
+
+          {/* Subtle XP progress hairline */}
+          <div className="h-[2px] w-full bg-slate-800/90 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-[#c8a258] via-[#f6e2ad] to-[#5eb8ff] transition-transform duration-300 origin-left"
+              style={{
+                transform: `scaleX(${Math.min(1, Math.max(0.03, (saveState.xp % 200) / 200))})`,
+              }}
+            />
+          </div>
+
+          <div className="border border-[#d0ae66]/30 bg-gradient-to-br from-[#0e1524]/90 to-[#090d16]/90 p-2.5 space-y-1">
+            <p className="text-sm font-bold text-[#f6e2ad] leading-snug">{cantoneseQuiz.round.questionZh}</p>
+            <p className="text-[11px] font-medium text-[#8ec8ff] leading-snug">{cantoneseQuiz.round.questionJyutping}</p>
+            <p className="text-[11px] text-slate-200 leading-snug">{cantoneseQuiz.round.questionEn}</p>
+            <p className="text-[11px] text-slate-400 leading-snug">{cantoneseQuiz.round.questionEs}</p>
+          </div>
+
+          <div className="space-y-1.5">
+            {cantoneseQuiz.round.options.map((opt, idx) => {
+              const answered = cantoneseQuiz.selectedIdx !== null;
+              const isSelected = cantoneseQuiz.selectedIdx === idx;
+              const isFocused = quizFocusIdx === idx;
+              let stateClass = '';
+              if (answered) {
+                if (opt.isCorrect) {
+                  stateClass = 'ffxv-choice-correct text-emerald-100';
+                } else if (isSelected) {
+                  stateClass = 'ffxv-choice-wrong text-rose-100';
+                } else {
+                  stateClass = 'opacity-55';
                 }
-                const letter = String.fromCharCode(65 + idx);
-                return (
-                  <button
-                    key={`${cantoneseQuiz.round.id}_${idx}`}
-                    type="button"
-                    onClick={() => {
-                      unlockAudio();
-                      speakText(opt.zh, 'zh-HK');
-                      if (cantoneseQuiz.selectedIdx === null) {
-                        setAnsweredQuizCount((c) => c + 1);
-                        if (opt.isCorrect) {
-                          soundEngine.playMissionComplete();
-                          setSaveState((prev) => {
-                            const next: SaveStateRecord = {
-                              ...prev,
-                              xp: prev.xp + 15,
-                              octopusBalance: Number((prev.octopusBalance + 8).toFixed(1)),
-                            };
-                            persistSaveState(next).catch(() => undefined);
-                            return next;
-                          });
-                          showToast('✅ ¡Cantonés correcto! +15 XP · +HK$8');
-                        } else {
-                          showToast('🗣️ Escucha la pronunciación correcta en verde');
-                        }
-                      }
-                      setCantoneseQuiz((prev) => (prev ? { ...prev, selectedIdx: idx } : prev));
-                    }}
-                    className={`w-full text-left px-2.5 py-2 rounded-xl border transition cursor-pointer flex items-start justify-between gap-2 ${btnTone}`}
-                  >
+              }
+              return (
+                <button
+                  key={`${cantoneseQuiz.round.id}_${idx}`}
+                  type="button"
+                  onMouseEnter={() => setQuizFocusIdx(idx)}
+                  onClick={() => handleSelectQuizOption(idx)}
+                  className={`ffxv-choice w-full text-left px-2.5 py-2 cursor-pointer flex items-start justify-between gap-2 ${stateClass}`}
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span
+                      className={`ffxv-diamond mt-1.5 transition-opacity ${
+                        isFocused || (answered && opt.isCorrect) ? 'opacity-100' : 'opacity-25'
+                      }`}
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0 space-y-0.5">
                       <p className="font-semibold leading-snug">
-                        <span className="text-amber-300 mr-1">{letter}.</span>
+                        <span className="font-mono-num text-[#e8cb82] mr-1.5">{idx + 1}.</span>
                         {opt.zh}
                       </p>
-                      <p className="text-[10px] text-cyan-300/90 leading-snug">{opt.jyutping}</p>
+                      <p className="text-[10px] text-[#8ec8ff]/90 leading-snug">{opt.jyutping}</p>
                       <p className="text-[10px] text-slate-300 leading-snug">
                         {opt.en} · <span className="text-slate-400">{opt.es}</span>
                       </p>
                     </div>
-                    <Volume2 className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
-                  </button>
-                );
-              })}
-            </div>
-
-            {cantoneseQuiz.selectedIdx !== null && (
-              <div className="flex items-center justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    unlockAudio();
-                    if (usedQuizIdsRef.current.size >= CANTONESE_QUIZ_500.length) {
-                      usedQuizIdsRef.current.clear();
-                    }
-                    const nextRound = buildShuffledQuizRound(
-                      cantoneseQuiz.kind,
-                      usedQuizIdsRef.current,
-                      cantoneseQuiz.round.speakerName,
-                      cantoneseQuiz.round.venueName
-                    );
-                    usedQuizIdsRef.current.add(nextRound.id);
-                    setCantoneseQuiz({
-                      zoneKey: cantoneseQuiz.zoneKey,
-                      round: nextRound,
-                      selectedIdx: null,
-                      kind: cantoneseQuiz.kind,
-                    });
-                    speakText(nextRound.questionZh, 'zh-HK');
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer"
-                >
-                  Siguiente pregunta ({CANTONESE_QUIZ_500.length})
+                  </div>
+                  <Volume2 className="w-3.5 h-3.5 text-[#5eb8ff] shrink-0 mt-0.5" />
                 </button>
-              </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between pt-0.5 gap-2">
+            <span className="text-[10px] font-mono-num text-slate-400">
+              {cantoneseQuiz.selectedIdx !== null ? 'Enter: Siguiente' : 'Teclas 1–4'}
+            </span>
+            {cantoneseQuiz.selectedIdx !== null && (
+              <button
+                type="button"
+                onClick={handleNextQuizQuestion}
+                className="ffxv-action-btn px-3 py-1.5 font-bold text-[11px] cursor-pointer whitespace-nowrap"
+              >
+                Siguiente pregunta
+              </button>
             )}
           </div>
-        )}
+        </div>
+      )}
 
       {/* 3F. AGE OF EMPIRES TAP-TO-WALK & DRONE FREE-FLY HINTS */}
       {saveState.cameraMode === 'drone' && !activeModal && !photoModeActive && (
@@ -2113,27 +2270,72 @@ export default function App() {
           visible={showTouchControls && !(Boolean(hud.inVehicleKind) && saveState.cameraMode === 'first')}
           layout={profile.touchLayout}
           editMode={touchEditMode}
+          actionLabel={ctxLabel}
+          onTriggerAction={() => executeContextAction(hud.nearbyAction)}
           onUpdateLayout={(nextLayout) => handleUpdateProfile({ ...profile, touchLayout: nextLayout })}
           onDoneEditing={() => setTouchEditMode(false)}
         />
       )}
 
-      {/* 5. COLLAPSIBLE BOTTOM CONTROL DOCK */}
+      {/* 5. COLLAPSIBLE & SIDE-DOCKABLE MAIN CONTROL DOCK (BOTTOM / LEFT / RIGHT) */}
       <div
-        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center transition-transform duration-200 ${
-          dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
-        }`}
+        className={
+          menuDockMode === 'bottom'
+            ? `fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center transition-transform duration-200 ${
+                dockCollapsed ? 'translate-y-[calc(100%-30px)]' : 'translate-y-0'
+              }`
+            : menuDockMode === 'left'
+            ? `fixed top-1/2 -translate-y-1/2 left-2 z-20 flex items-center transition-transform duration-200 ${
+                dockCollapsed ? '-translate-x-[calc(100%-32px)]' : 'translate-x-0'
+              }`
+            : `fixed top-1/2 -translate-y-1/2 right-2 z-20 flex flex-row-reverse items-center transition-transform duration-200 ${
+                dockCollapsed ? 'translate-x-[calc(100%-32px)]' : 'translate-x-0'
+              }`
+        }
       >
-        <button
-          type="button"
-          onClick={() => setDockCollapsed((v) => !v)}
-          className="px-3 py-0.5 rounded-t-lg bg-[#0b101b]/95 border border-b-0 border-slate-700/70 text-[11px] text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+        <div
+          className={`flex items-center gap-1 ${
+            menuDockMode === 'bottom'
+              ? 'flex-row mb-0.5'
+              : 'flex-col'
+          }`}
         >
-          {dockCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          <span>{dockCollapsed ? copy.showHud : copy.hideHud}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playFfxvCursor();
+              setDockCollapsed((v) => !v);
+            }}
+            title={dockCollapsed ? copy.showHud : copy.hideHud}
+            className="px-2.5 py-1 bg-[#0b101b]/95 border border-[#d0ae66]/45 text-[10px] font-semibold text-[#f6e2ad] hover:text-white flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            {dockCollapsed ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+            {menuDockMode === 'bottom' && <span>{dockCollapsed ? copy.showHud : copy.hideHud}</span>}
+          </button>
+          <button
+            type="button"
+            onClick={cycleMenuDock}
+            title="Mover menú: Abajo / Izquierda / Derecha"
+            className="px-2 py-1 bg-[#0b101b]/95 border border-[#5eb8ff]/45 text-[10px] font-semibold text-[#8ec8ff] hover:text-white flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            {menuDockMode === 'bottom' ? (
+              <PanelBottom className="w-3 h-3" />
+            ) : menuDockMode === 'left' ? (
+              <PanelLeft className="w-3 h-3" />
+            ) : (
+              <PanelRight className="w-3 h-3" />
+            )}
+            {menuDockMode === 'bottom' && <span>Lateral</span>}
+          </button>
+        </div>
 
-        <div className="relative flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-3 py-2 rounded-2xl bg-[#0b101b]/92 border border-slate-700/70 shadow-2xl max-w-[95vw]">
+        <div
+          className={`ffxv-panel relative flex gap-1.5 sm:gap-2 p-2 ${
+            menuDockMode === 'bottom'
+              ? 'flex-wrap items-center justify-center max-w-[95vw]'
+              : 'flex-col items-stretch max-h-[78vh] overflow-y-auto w-[156px]'
+          }`}
+        >
           {ctxLabel && (
             <button
               type="button"
@@ -2329,6 +2531,20 @@ export default function App() {
                   >
                     <MousePointerClick className="w-3.5 h-3.5 text-amber-400" />
                     <span>{profile.controlMode === 'tap_to_walk' ? 'Control: Toques AoE' : 'Control: Joysticks'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playFfxvCursor();
+                      setShowTouchControls(true);
+                      setTouchEditMode(true);
+                      setQuickMenuOpen(false);
+                    }}
+                    title="Editar posición, escala y opacidad del mando digital"
+                    className="p-1.5 rounded-lg border bg-[#c8a258]/20 border-[#e8cb82]/60 text-[#f6e2ad] cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
                   </button>
 
                   <button

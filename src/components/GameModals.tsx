@@ -2464,6 +2464,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                           { key: 'lookStick', label: 'Joystick Cámara' },
                           { key: 'jumpBtn', label: 'Botón Saltar' },
                           { key: 'sprintBtn', label: 'Botón Correr' },
+                          { key: 'actionBtn', label: 'Botón Acción [E]' },
                         ] as Array<{ key: keyof TouchControlsLayout; label: string }>
                       ).map((ctrl) => (
                         <label key={ctrl.key} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-col gap-1">

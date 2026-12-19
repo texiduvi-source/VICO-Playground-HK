@@ -850,8 +850,18 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       container.appendChild(renderer.domElement);
 
-      const handleContextLost = (e: Event) => e.preventDefault();
+      let contextLost = false;
+      let composerFailed = false;
+      const handleContextLost = (e: Event) => {
+        e.preventDefault();
+        contextLost = true;
+      };
+      const handleContextRestored = () => {
+        contextLost = false;
+        composerFailed = false;
+      };
       renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#8ec5f8');
@@ -2572,37 +2582,53 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
 
         frameCounter++;
         const qTier = profileRef.current.graphicsQuality || 'medium';
-        if (!isSoftwareGl && cubeCam && cubeRT && qTier === 'ultra') {
-          if (frameCounter % 75 === 1) {
-            const prevAvatarVis = playerAvatar.root.visible;
-            playerAvatar.root.visible = false;
-            cubeCam.position.set(playerState.x, Math.max(2.4, playerState.y + 1.8), playerState.z);
-            cubeCam.update(renderer, scene);
-            playerAvatar.root.visible = prevAvatarVis;
-            world.waterMat.envMap = cubeRT.texture;
-            scene.environment = cubeRT.texture;
+        if (!contextLost) {
+          if (!isSoftwareGl && cubeCam && cubeRT && qTier === 'ultra') {
+            if (frameCounter % 75 === 1) {
+              try {
+                const prevAvatarVis = playerAvatar.root.visible;
+                playerAvatar.root.visible = false;
+                cubeCam.position.set(playerState.x, Math.max(2.4, playerState.y + 1.8), playerState.z);
+                cubeCam.update(renderer, scene);
+                playerAvatar.root.visible = prevAvatarVis;
+                world.waterMat.envMap = cubeRT.texture;
+                scene.environment = cubeRT.texture;
+              } catch {
+                world.waterMat.envMap = null;
+                scene.environment = baseEnvTexture;
+              }
+            }
+          } else if (scene.environment !== baseEnvTexture) {
+            world.waterMat.envMap = null;
+            scene.environment = baseEnvTexture;
           }
-        } else if (scene.environment !== baseEnvTexture) {
-          world.waterMat.envMap = null;
-          scene.environment = baseEnvTexture;
-        }
 
-        if (!isSoftwareGl && composer && qTier !== 'low') {
-          const glow = profileRef.current.lightGlowIntensity ?? 0.78;
-          if (bloomPass) {
-            const nightBoost = 1 + nightFactor * 0.32;
-            bloomPass.strength = (qTier === 'ultra' ? 0.32 : 0.21) * glow * nightBoost;
+          if (!isSoftwareGl && composer && !composerFailed && qTier !== 'low') {
+            try {
+              const glow = profileRef.current.lightGlowIntensity ?? 0.78;
+              if (bloomPass) {
+                const nightBoost = 1 + nightFactor * 0.32;
+                bloomPass.strength = (qTier === 'ultra' ? 0.32 : 0.21) * glow * nightBoost;
+              }
+              if (gaussianGlowPass) {
+                gaussianGlowPass.uniforms.uIntensity.value = (qTier === 'ultra' ? 0.22 : 0.14) * glow * (1 + nightFactor * 0.28);
+                gaussianGlowPass.uniforms.uResolution.value.set(
+                  Math.max(1, container.clientWidth),
+                  Math.max(1, container.clientHeight)
+                );
+              }
+              composer.render();
+            } catch {
+              composerFailed = true;
+              renderer.render(scene, camera);
+            }
+          } else {
+            try {
+              renderer.render(scene, camera);
+            } catch {
+              // Keep loop alive until WebGL context recovers
+            }
           }
-          if (gaussianGlowPass) {
-            gaussianGlowPass.uniforms.uIntensity.value = (qTier === 'ultra' ? 0.22 : 0.14) * glow * (1 + nightFactor * 0.28);
-            gaussianGlowPass.uniforms.uResolution.value.set(
-              Math.max(1, container.clientWidth),
-              Math.max(1, container.clientHeight)
-            );
-          }
-          composer.render();
-        } else {
-          renderer.render(scene, camera);
         }
 
         // 7. Throttled HUD, Dual PS Home Speech Bubbles, Local Voice Bubbles & HK Objects Projection
@@ -2865,6 +2891,7 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
         window.removeEventListener('resize', onResize);
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
         composer?.dispose();
         cubeRT?.dispose();
         renderer.dispose();

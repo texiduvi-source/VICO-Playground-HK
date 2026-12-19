@@ -760,6 +760,68 @@ class SoundEngine {
     });
   }
 
+  public playFfxvCursor(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1174.66, now); // D6
+    osc.frequency.exponentialRampToValueAtTime(1567.98, now + 0.05); // G6
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  public playFfxvConfirm(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const notes: readonly number[] = [587.33, 880, 1174.66, 1760]; // D5-A5-D6-A6 crystal harp
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      const t0 = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.095, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.42);
+      osc.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.45);
+    });
+  }
+
+  public playFfxvError(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const notes: readonly number[] = [246.94, 185.0]; // B3 -> F#3
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(620, now);
+      const t0 = now + idx * 0.09;
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.075, t0);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
+
   public dispose() {
     this.stopVehicleAudio();
     this.stopLoop();

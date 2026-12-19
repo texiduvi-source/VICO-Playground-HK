@@ -46,6 +46,7 @@ export interface TouchControlSlot {
   xPct: number; // % from left
   yPct: number; // % from bottom
   scale: number; // 0.6 to 1.6
+  opacity?: number; // 0.35 to 1.0
 }
 
 export interface TouchControlsLayout {
@@ -149,6 +150,7 @@ export interface UserProfileRecord {
   preferredAiProvider: AiProviderId;
   activeLocalGgufId: string | null;
   touchLayout: TouchControlsLayout;
+  hudDockMode?: 'bottom' | 'left' | 'right';
 }
 
 export type SandboxCategory = 'clothing' | 'prop' | 'npc';

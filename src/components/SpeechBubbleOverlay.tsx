@@ -14,6 +14,7 @@ import {
   VocabEntry,
 } from '../game/types';
 import { speakText } from '../game/audio/ttsEngine';
+import { soundEngine } from '../game/audio/soundEngine';
 import { useWalkieMic } from '../game/audio/useWalkieMic';
 import { generateNpcReply, isInvitationAccepted, pickVenueForText } from '../game/dialogue/dialogueEngine';
 import { loadNpcChatHistory } from '../storage/indexedDb';
@@ -411,54 +412,71 @@ export const SpeechBubbleOverlay: React.FC<SpeechBubbleOverlayProps> = ({
               transform: `translate3d(${clampedX}px, ${clampedY}px, 0) translate(-50%, -100%)`,
             }}
             onPointerDown={(e) => e.stopPropagation()}
-            className={`pointer-events-auto absolute top-0 left-0 w-[285px] sm:w-[308px] rounded-2xl bg-[#0b101b]/95 shadow-2xl px-3 py-2.5 text-slate-100 border ${
-              b.isCoopPeer ? 'border-cyan-400/70' : 'border-slate-600/60'
+            className={`pointer-events-auto ffxv-panel ffxv-enter absolute top-0 left-0 w-[290px] sm:w-[316px] px-3.5 py-2.5 text-slate-100 ${
+              b.isCoopPeer ? '!border-[#5eb8ff]/80' : ''
             }`}
           >
             {/* Compact Header */}
-            <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-800/80">
-              <div className="min-w-0">
-                <p className={`text-xs font-bold truncate ${b.isCoopPeer ? 'text-cyan-300' : 'text-amber-400'}`}>
-                  {b.npcName}
-                </p>
-                <p className="text-[10px] text-slate-400 truncate">{b.occupation}</p>
+            <div className="flex items-center justify-between gap-2 pb-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="ffxv-diamond" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className={`font-ffxv text-xs font-bold truncate ${b.isCoopPeer ? 'text-[#8ec8ff]' : 'text-[#f6e2ad]'}`}>
+                    {b.npcName}
+                  </p>
+                  <p className="text-[10px] text-slate-400 truncate">{b.occupation}</p>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => openExpandedWindow(b)}
+                onClick={() => {
+                  soundEngine.playFfxvCursor();
+                  openExpandedWindow(b);
+                }}
                 title={interfaceLang === 'en' ? 'Expand full card' : interfaceLang === 'zh' ? '展開完整對話' : 'Expandir ventana completa'}
-                className="px-1.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                className="px-2 py-1 bg-slate-900/80 hover:bg-slate-800 border border-[#d0ae66]/40 text-[#f6e2ad] text-[10px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Maximize2 className="w-3 h-3" />
                 <span>{interfaceLang === 'en' ? 'Expand' : interfaceLang === 'zh' ? '展開' : 'Expandir'}</span>
               </button>
             </div>
 
+            <div className="ffxv-gold-rule" />
+
             {/* First-Glance Question / Dialogue ONLY in Selected System Language */}
             <p className="mt-2 text-xs sm:text-[13px] font-semibold text-white leading-snug">{summaryLine}</p>
 
-            {/* Quick Reply Chips + Emotion & Cantonese Tutor Widget */}
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {ENCAPSULATED_PROMPTS[interfaceLang].slice(0, 4).map((q) => (
+            {/* Quick Reply Choices (FFXV numbered command rows) + Emotion & Tutor */}
+            <div className="mt-2 flex flex-col gap-1">
+              {ENCAPSULATED_PROMPTS[interfaceLang].slice(0, 3).map((q, qIdx) => (
                 <button
                   key={q}
                   type="button"
-                  onClick={() => handleQuickOrTypedSend(b, q)}
-                  className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/70 text-[10px] text-sky-200 cursor-pointer"
+                  onClick={() => {
+                    soundEngine.playFfxvCursor();
+                    handleQuickOrTypedSend(b, q);
+                  }}
+                  className="ffxv-choice w-full text-left px-2.5 py-1 text-[10px] text-[#e6f3ff] flex items-center gap-2 cursor-pointer"
                 >
-                  {q}
+                  <span className="font-mono-num font-bold text-[#e8cb82]">{qIdx + 1}.</span>
+                  <span className="truncate">{q}</span>
                 </button>
               ))}
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1">
               {!b.isCoopPeer &&
-                EMOTION_TUTOR_CHIPS[interfaceLang].map((chip) => (
+                EMOTION_TUTOR_CHIPS[interfaceLang].slice(0, 3).map((chip) => (
                   <button
                     key={chip.label}
                     type="button"
-                    onClick={() => handleQuickOrTypedSend(b, chip.prompt)}
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer ${
+                    onClick={() => {
+                      soundEngine.playFfxvCursor();
+                      handleQuickOrTypedSend(b, chip.prompt);
+                    }}
+                    className={`px-1.5 py-0.5 border text-[10px] font-medium cursor-pointer transition ${
                       chip.isTutor
-                        ? 'bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/50 text-emerald-200'
-                        : 'bg-amber-500/15 hover:bg-amber-500/30 border-amber-400/35 text-amber-200'
+                        ? 'bg-emerald-500/15 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                        : 'bg-[#c8a258]/15 hover:bg-[#c8a258]/30 border-[#d0ae66]/40 text-[#f6e2ad]'
                     }`}
                   >
                     {chip.label}
