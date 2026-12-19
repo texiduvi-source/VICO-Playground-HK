@@ -1,0 +1,6 @@
+{
+  "name": "VICO PLAYGROUND HK",
+  "description": "Videojuego de mundo abierto 3D ambientado en Tsim Sha Tsui, Hong Kong, para aprender cantonés e interactuar con la cultura local.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html, body, #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    touch-action: none;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom subtle scrollbars inside modals */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.5);
+}
+
+@keyframes walkieGreenPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.78), 0 0 14px rgba(16, 185, 129, 0.75);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 11px rgba(34, 197, 94, 0.12), 0 0 24px rgba(52, 211, 153, 0.95);
+    transform: scale(1.09);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.0), 0 0 12px rgba(16, 185, 129, 0.55);
+    transform: scale(1);
+  }
+}
+
+.walkie-mic-active {
+  animation: walkieGreenPulse 0.95s ease-in-out infinite;
+  background: linear-gradient(135deg, #16a34a, #10b981) !important;
+  color: #ffffff !important;
+}
+
+@keyframes holoShimmerMove {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.holo-foil-sheen {
+  background: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    rgba(56, 189, 248, 0.22) 24%,
+    rgba(244, 114, 182, 0.24) 48%,
+    rgba(250, 204, 21, 0.22) 72%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  background-size: 220% 220%;
+  animation: holoShimmerMove 5.5s ease-in-out infinite;
+}
