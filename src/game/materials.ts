@@ -214,7 +214,7 @@ function loadSanitizedImageTexture(
     tex.needsUpdate = true;
     onReady(tex, canvas);
   };
-  img.src = url;
+  img.src = url.startsWith('/') ? `.${url}` : url;
 }
 
 export function loadPhotoTexture(

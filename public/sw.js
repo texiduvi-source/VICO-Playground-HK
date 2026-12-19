@@ -1,5 +1,5 @@
-const CACHE_NAME = 'vico-playground-hk-v3';
-const CORE_ASSETS = ['/', '/index.html', '/manifest.json', '/icon.png', '/icon-192.png', '/icon.svg'];
+const CACHE_NAME = 'vico-playground-hk-v4';
+const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon.png', './icon-192.png', './icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
