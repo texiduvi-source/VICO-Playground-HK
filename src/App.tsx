@@ -230,6 +230,7 @@ export default function App() {
   const [teslaMenuAfterExit, setTeslaMenuAfterExit] = useState(false);
   const [teslaMenuHidden, setTeslaMenuHidden] = useState(false);
   const [teslaMenuDock, setTeslaMenuDock] = useState<'bottom' | 'left' | 'right'>('bottom');
+  const [vehicleCleanHud, setVehicleCleanHud] = useState(false);
   const [lastStreetPos, setLastStreetPos] = useState<{ x: number; y: number; z: number; yaw: number } | null>(null);
   const prevVehicleKindRef = useRef<string | null>(null);
   const pendingCoopInviteRef = useRef<string | null>(null);
@@ -246,6 +247,7 @@ export default function App() {
   const activePromptZoneKeyRef = useRef<string | null>(null);
   const usedQuizIdsRef = useRef<Set<string>>(new Set());
   const menuDockMode: 'bottom' | 'left' | 'right' = profile.hudDockMode ?? 'bottom';
+  const isVehicleCleanMode = Boolean(hud.inVehicleName) && vehicleCleanHud;
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -734,6 +736,9 @@ export default function App() {
       setTeslaMenuHidden(false);
     } else if (curKind && curKind !== 'tesla') {
       setTeslaMenuAfterExit(false);
+    }
+    if (!curKind) {
+      setVehicleCleanHud(false);
     }
     prevVehicleKindRef.current = curKind;
   }, [hud.inVehicleKind]);
@@ -1533,7 +1538,7 @@ export default function App() {
       <ZoneLoadingOverlay visible={interiorLoading} zoneLabel={hud.landmark || 'Escenario Interior PBR'} />
 
       {/* 1B. LUMINOUS '?' OBJECT MARKERS OVER HONG KONG WORLD OBJECTS */}
-      {!activeModal && !coopModalOpen && !gamesModalOpen && !legoModalOpen && !photoModeActive && hud.objectMarkers.length > 0 && (
+      {!activeModal && !coopModalOpen && !gamesModalOpen && !legoModalOpen && !photoModeActive && !isVehicleCleanMode && hud.objectMarkers.length > 0 && (
         <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
           {hud.objectMarkers.map((m) => (
             <button
@@ -1551,7 +1556,7 @@ export default function App() {
       )}
 
       {/* 2. PLAYSTATION HOME FLOATING SPEECH BUBBLES & LOCAL VOICE BUBBLES */}
-      {!activeModal && !coopModalOpen && !gamesModalOpen && !legoModalOpen && !photoModeActive && (
+      {!activeModal && !coopModalOpen && !gamesModalOpen && !legoModalOpen && !photoModeActive && !isVehicleCleanMode && (
         <SpeechBubbleOverlay
           bubbles={hud.speechBubbles}
           miniVoiceBubbles={hud.miniVoiceBubbles}
@@ -1610,6 +1615,7 @@ export default function App() {
       )}
 
       {/* 3. TOP MINIMALIST HUD BAR */}
+      {!isVehicleCleanMode && (
       <header className="pointer-events-none fixed top-0 inset-x-0 z-20 p-2.5 sm:p-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#0b101b]/90 border border-slate-700/60 shadow-lg">
           <span className="font-display font-bold text-sm tracking-tight text-amber-400 whitespace-nowrap">
@@ -1703,6 +1709,7 @@ export default function App() {
           <PWAInstallButton />
         </div>
       </header>
+      )}
 
       <BydAndMissionPanel
         open={bydPanelOpen}
@@ -1741,7 +1748,7 @@ export default function App() {
       />
 
       {/* 3B. CRANE OPERATION HUD */}
-      {hud.operatingCrane && !activeModal && (
+      {hud.operatingCrane && !activeModal && !isVehicleCleanMode && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-20 px-4 py-2.5 rounded-2xl bg-slate-950/92 border border-amber-400/60 shadow-2xl flex flex-wrap items-center gap-2 text-xs">
           <span className="font-semibold text-amber-300 mr-1">Grúa Torre:</span>
           <button
@@ -1790,7 +1797,7 @@ export default function App() {
       )}
 
       {/* 3C. COMPANION DATE / ESCORT WALK BANNER */}
-      {hud.companionEscort && !activeModal && (
+      {hud.companionEscort && !activeModal && !isVehicleCleanMode && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-20 px-3.5 py-2 rounded-2xl bg-slate-950/92 border border-rose-400/60 shadow-2xl flex items-center gap-2.5 text-xs">
           <HeartHandshake className="w-4 h-4 text-rose-400 shrink-0" />
           <span className="text-slate-100">
@@ -1822,39 +1829,60 @@ export default function App() {
         if ((!hud.inVehicleName && !teslaMenuAfterExit) || activeModal || legoModalOpen || photoModeActive) {
           return null;
         }
+        const topOffsetClass = isVehicleCleanMode ? 'top-2.5' : 'top-14 sm:top-16';
         if (isTeslaContext && teslaMenuHidden) {
           const restorePosClass =
             teslaMenuDock === 'left'
-              ? 'left-3 top-1/2 -translate-y-1/2'
+              ? `left-3 ${topOffsetClass}`
               : teslaMenuDock === 'right'
-              ? 'right-3 top-1/2 -translate-y-1/2'
-              : 'bottom-20 right-4';
+              ? `right-3 ${topOffsetClass}`
+              : `${topOffsetClass} left-1/2 -translate-x-1/2`;
           return (
-            <button
-              type="button"
-              onClick={() => setTeslaMenuHidden(false)}
-              className={`fixed ${restorePosClass} z-20 px-3 py-1.5 rounded-xl bg-slate-950/92 border border-sky-400/55 text-xs font-semibold text-cyan-200 hover:text-white shadow-xl flex items-center gap-1.5 cursor-pointer`}
-              title="Mostrar menú Tesla"
-            >
-              <Eye className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Menú Tesla</span>
-            </button>
+            <div className={`fixed ${restorePosClass} z-20 flex items-center gap-1.5`}>
+              {hud.inVehicleName && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playFfxvCursor();
+                    setQuickMenuOpen(false);
+                    setLangMenuOpen(false);
+                    setVehicleCleanHud((v) => !v);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    isVehicleCleanMode
+                      ? 'bg-amber-500 text-slate-950 border-amber-300'
+                      : 'bg-slate-950/92 border-sky-400/55 text-sky-200 hover:text-white'
+                  }`}
+                  title={isVehicleCleanMode ? 'Mostrar todos los menús' : 'Ocultar todos los menús'}
+                >
+                  {isVehicleCleanMode ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  <span>{isVehicleCleanMode ? 'Mostrar menús' : 'Ocultar menús'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setTeslaMenuHidden(false)}
+                className="px-3 py-1.5 rounded-xl bg-slate-950/92 border border-sky-400/55 text-xs font-semibold text-cyan-200 hover:text-white shadow-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title="Mostrar menú Tesla"
+              >
+                <Eye className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Menú Tesla</span>
+              </button>
+            </div>
           );
         }
 
         const isVerticalDock = isTeslaContext && teslaMenuDock !== 'bottom';
         const containerClass = isVerticalDock
           ? teslaMenuDock === 'left'
-            ? 'left-3 top-1/2 -translate-y-1/2 px-2.5 py-2.5 rounded-2xl bg-slate-950/92 border border-sky-400/50 flex-col items-stretch w-44 max-h-[75vh] overflow-y-auto'
-            : 'right-3 top-1/2 -translate-y-1/2 px-2.5 py-2.5 rounded-2xl bg-slate-950/92 border border-sky-400/50 flex-col items-stretch w-44 max-h-[75vh] overflow-y-auto'
-          : saveState.cameraMode === 'first'
-          ? 'bottom-[74px] left-3 px-2.5 py-1.5 rounded-xl bg-slate-950/88 border border-sky-400/40 flex-row flex-wrap max-w-[92vw]'
-          : 'bottom-20 right-4 px-3.5 py-2.5 rounded-2xl bg-slate-950/92 border border-sky-400/50 flex-col items-end';
+            ? `left-3 ${topOffsetClass} px-2.5 py-2 rounded-2xl bg-slate-950/90 border border-sky-400/50 flex-col items-stretch w-44 max-h-[55vh] overflow-y-auto`
+            : `right-3 ${topOffsetClass} px-2.5 py-2 rounded-2xl bg-slate-950/90 border border-sky-400/50 flex-col items-stretch w-44 max-h-[55vh] overflow-y-auto`
+          : `${topOffsetClass} left-1/2 -translate-x-1/2 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-sky-400/50 flex-row flex-wrap items-center justify-center max-w-[96vw]`;
 
         return (
           <div className={`fixed z-20 flex gap-2 text-xs shadow-xl ${containerClass}`}>
             {hud.inVehicleName && (
-              <div className={`flex items-center gap-2 ${isVerticalDock ? 'flex-wrap justify-between' : ''}`}>
+              <div className={`flex items-center gap-2 ${isVerticalDock ? 'flex-wrap justify-between' : 'flex-wrap'}`}>
                 <div>
                   <div className="flex items-center gap-2">
                     <p className="font-mono-num text-sm sm:text-base font-bold text-amber-300 leading-none">{hud.vehicleSpeedKmh} km/h</p>
@@ -1880,7 +1908,7 @@ export default function App() {
                         showToast(`⚡ Velocidad ${nextTier}/3 activada`);
                       }
                     }}
-                    className={`px-2 py-1 rounded-lg border font-semibold flex items-center gap-1 cursor-pointer ${
+                    className={`px-2 py-1 rounded-lg border font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                       (hud.vehicleSpeedTier ?? 2) === 3
                         ? 'bg-rose-500/25 border-rose-400/60 text-rose-200'
                         : (hud.vehicleSpeedTier ?? 2) === 1
@@ -1894,9 +1922,27 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => worldRef.current?.honkVehicleHorn()}
-                    className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 font-semibold flex items-center gap-1 cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <Volume2 className="w-3.5 h-3.5" /> [H]
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playFfxvCursor();
+                      setQuickMenuOpen(false);
+                      setLangMenuOpen(false);
+                      setVehicleCleanHud((v) => !v);
+                    }}
+                    className={`px-2 py-1 rounded-lg border font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                      isVehicleCleanMode
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-slate-800 hover:bg-slate-700 border-sky-400/45 text-sky-200'
+                    }`}
+                    title={isVehicleCleanMode ? 'Mostrar todos los menús' : 'Ocultar todos los menús excepto HUD de vehículo y controles'}
+                  >
+                    {isVehicleCleanMode ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    <span>{isVehicleCleanMode ? 'Menús' : 'Solo Conducir'}</span>
                   </button>
                 </div>
               </div>
@@ -1931,9 +1977,7 @@ export default function App() {
                 className={`flex gap-1.5 ${
                   isVerticalDock
                     ? 'flex-col items-stretch w-full pt-1 border-t border-slate-800/90'
-                    : saveState.cameraMode === 'first'
-                    ? 'flex-wrap items-center'
-                    : 'flex-wrap items-center justify-end pt-1 border-t border-slate-800/90'
+                    : 'flex-wrap items-center justify-center'
                 }`}
               >
                 {/* Tesla Dock & Hide Bar (always available inside and right after exiting Tesla) */}
@@ -2108,7 +2152,7 @@ export default function App() {
       })()}
 
       {/* 3E. CANTONESE SITUATIONAL MINI QUIZ POP-UP — FINAL FANTASY XV STYLE */}
-      {quizOverlayVisible && cantoneseQuiz && (
+      {quizOverlayVisible && cantoneseQuiz && !isVehicleCleanMode && (
         <div
           className={`fixed bottom-20 ${
             menuDockMode === 'right' ? 'left-4' : 'right-4'
@@ -2248,7 +2292,7 @@ export default function App() {
       )}
 
       {/* 3F. AGE OF EMPIRES TAP-TO-WALK & DRONE FREE-FLY HINTS */}
-      {saveState.cameraMode === 'drone' && !activeModal && !photoModeActive && (
+      {saveState.cameraMode === 'drone' && !activeModal && !photoModeActive && !isVehicleCleanMode && (
         <div className="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-slate-950/88 border border-cyan-400/45 text-[11px] text-cyan-200 flex items-center gap-1.5 whitespace-nowrap max-w-[95vw] overflow-hidden">
           <Camera className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
           <span className="truncate">
@@ -2256,18 +2300,18 @@ export default function App() {
           </span>
         </div>
       )}
-      {profile.controlMode === 'tap_to_walk' && saveState.cameraMode !== 'drone' && !activeModal && !hud.inVehicleName && !hud.operatingCrane && !hud.companionEscort && (
+      {profile.controlMode === 'tap_to_walk' && saveState.cameraMode !== 'drone' && !activeModal && !hud.inVehicleName && !hud.operatingCrane && !hud.companionEscort && !isVehicleCleanMode && (
         <div className="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-slate-950/85 border border-amber-400/40 text-[11px] text-amber-200 flex items-center gap-1.5">
           <MousePointerClick className="w-3.5 h-3.5 text-amber-400" />
           <span>Modo Mapa AoE: Toca el suelo para caminar · Arrastra para girar cámara</span>
         </div>
       )}
 
-      {/* 4. CUSTOMIZABLE VIRTUAL TOUCH JOYSTICKS (Hidden inside 1st-person vehicle cockpit so windshield stays clear) */}
+      {/* 4. CUSTOMIZABLE VIRTUAL TOUCH JOYSTICKS (Kept visible in vehicle clean mode so movement/camera stay accessible) */}
       {!activeModal && !photoModeActive && profile.controlMode !== 'tap_to_walk' && (
         <TouchControls
           virtualInputRef={virtualInputRef}
-          visible={showTouchControls && !(Boolean(hud.inVehicleKind) && saveState.cameraMode === 'first')}
+          visible={showTouchControls && (isVehicleCleanMode || !(Boolean(hud.inVehicleKind) && saveState.cameraMode === 'first'))}
           layout={profile.touchLayout}
           editMode={touchEditMode}
           actionLabel={ctxLabel}
@@ -2278,6 +2322,7 @@ export default function App() {
       )}
 
       {/* 5. COLLAPSIBLE & SIDE-DOCKABLE MAIN CONTROL DOCK (BOTTOM / LEFT / RIGHT) */}
+      {!isVehicleCleanMode && (
       <div
         className={
           menuDockMode === 'bottom'
@@ -2637,6 +2682,7 @@ export default function App() {
           </div>
         </div>
       </div>
+      )}
 
       {/* 6. REAL CAMERA ACTION SEQUENCE (Lens Focus, Eyes-on-Camera & Battery Indicator) */}
       {photoModeActive && (
@@ -3015,7 +3061,11 @@ export default function App() {
 
       {/* 8. TOAST FEEDBACK */}
       {toastMsg && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 border border-amber-400/60 text-xs font-semibold text-amber-200 shadow-2xl">
+        <div
+          className={`fixed ${
+            hud.inVehicleName && !isVehicleCleanMode ? 'top-32' : isVehicleCleanMode ? 'top-20' : 'top-16'
+          } left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 border border-amber-400/60 text-xs font-semibold text-amber-200 shadow-2xl`}
+        >
           {toastMsg}
         </div>
       )}

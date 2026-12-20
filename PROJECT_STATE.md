@@ -10,22 +10,22 @@
 - `server.ts`: Backend Express + WebSocket (/ws/coop), Multi-API AI Fusion, streaming GGUF HTTP 206, DLCs y exportador PWA HTML5 zip.
 - `package.json`, `tsconfig.json`, `vite.config.ts`, `metadata.json`, `index.html`: Configuración del entorno, scripts, alias y punto de entrada SPA.
 - `public/`: `manifest.json`, `sw.js` (PWA Service Worker offline) e iconos de la aplicación.
-- `src/main.tsx`, `src/App.tsx`, `src/index.css`: Inicialización React (con `ErrorBoundary`), orquestador principal (HUD con botón de recarga segura, dock principal ocultable y anclable Abajo/Izq/Der, mini pop-up FFXV de 700 preguntas en cantonés con atajos 1–4, racha, XP, jyutping/EN/ES y TTS local, watchdog de precarga 9s, co-op y loop global) y estilos Tailwind 4 + tema FFXV (`ffxv-panel`, `ffxv-choice`, `ffxv-diamond`).
+- `src/main.tsx`, `src/App.tsx`, `src/index.css`: Inicialización React (con `ErrorBoundary`), orquestador principal (HUD con botón de recarga segura, dock principal ocultable y anclable Abajo/Izq/Der, modo `Solo Conducir` en vehículos para ocultar menús manteniendo HUD vehicular elevado y controles de movimiento/cámara, mini pop-up FFXV de 700 preguntas en cantonés con atajos 1–4, racha, XP, jyutping/EN/ES y TTS local, watchdog de precarga 9s, co-op y loop global) y estilos Tailwind 4 + tema FFXV (`ffxv-panel`, `ffxv-choice`, `ffxv-diamond`).
 - `src/components/`:
   - `ErrorBoundary.tsx`: Pantalla de recuperación FFXV ante fallos React con botones Reintentar y Recargar juego.
-  - `WorldViewport.tsx`: Viewport Three.js 60fps, bloom + ShaderPass gaussiano 9-tap, recuperación `webglcontextlost`/`webglcontextrestored` y fallback seguro si falla `composer.render()`, sombras dinámicas 2048, física, cámaras 1ª/3ª/Dron, noria Gold VIP y clima.
+  - `WorldViewport.tsx`: Viewport Three.js 60fps con `createSafeWebGLRenderer` (fallbacks WebGL2/WebGL1 y overlay de recuperación sin colgar React), liberación `forceContextLoss()` + `baseEnvTexture.dispose()`, streaming por cercanía (sin `forceShowAll` en vuelo), `CubeCamera` desactivada en vuelo alto y cada 180 frames, `afterDraw` seguro y fallback `try/catch` en `composer.render()`/`renderer.render()`.
   - `SpeechBubbleOverlay.tsx`: Bocadillos 2D estilo FFXV/PlayStation Home con respuestas rápidas numeradas y SFX cristalino.
-  - `TouchControls.tsx`: Joysticks y botones virtuales (incl. Acción `[E]`) con editor interactivo FFXV (escala, opacidad, presets Clásico/Zurdo/Compacto y arrastre).
+  - `TouchControls.tsx`: Joysticks y botones virtuales (incl. Acción `[E]`, Saltar y Correr más pequeños y separados sin solapamiento con clamping de viewport) con editor interactivo FFXV (escala, opacidad, presets Clásico/Zurdo/Compacto y arrastre).
   - `BydAndMissionPanel.tsx`: Concesionario BYD y misiones de 4 respuestas estilo FFXV con atajos 1–4/flechas/Enter y SFX cristalino.
   - `GameModals.tsx`: Hub central de diálogos y menús (perfil, SRS vocabulario, misiones, DLCs, taxi, biblioteca de edificios A1–Z1 y sliders de mando incl. Acción `[E]`).
   - `CoopModal.tsx`: Sistema multijugador (salas WiFi/BT `BT-XXXX` con fallback puente, lista de pares, chat y walkie-talkie).
   - `BoardGamesModal.tsx`: Minijuegos (billar, futbolín, ajedrez, damas, ludo, pares de jyutping, etc.).
-  - `CreativeSandbox.tsx`: Taller 3D procedimental con IA generativa y personalización PBR.
+  - `CreativeSandbox.tsx`: Taller 3D procedimental con IA generativa, personalización PBR, `createSafeWebGLRenderer`, recuperación `webglcontextlost`, `afterDraw` seguro y `forceContextLoss()` al desmontar.
   - `LegoModeModal.tsx`: Modo decoración de interiores y colocación de muebles en rascacielos.
   - `HolographicManual.tsx`: Manual de juego interactivo in-game con proyección holográfica.
 - `src/game/`:
   - `types.ts`: Interfaces y tipos TypeScript estrictos (incl. `opacity` en `TouchControlSlot` y `hudDockMode` en `UserProfileRecord`).
-  - `materials.ts`: Materiales PBR Three.js, shaders neón procedurales, caché de texturas de fachadas y precarga asíncrona con barra de progreso (`preloadAllGameAssets`).
+  - `materials.ts`: Materiales PBR Three.js, shaders neón procedurales, caché `detectSoftwareWebGL()`, helper `createSafeWebGLRenderer()`, caché de texturas de fachadas y precarga asíncrona (`preloadAllGameAssets`).
   - `missions.ts`: Definición de misiones principales/secundarias y recompensas en XP y saldo Octopus HKD.
   - `i18n.ts`: Localización de textos de interfaz en español, inglés y chino tradicional.
   - `photoPrivacy.ts`: Gestión de modo foto, privacidad de transeúntes y marcas de agua.
@@ -38,7 +38,7 @@
   - `world/`: `streetExpansionAndDetails.ts`.
   - `net/coopClient.ts`: Cliente WebSocket/Web Bluetooth/BroadcastChannel para sincronización multijugador en tiempo real.
   - `zones/tsim-sha-tsui/`: `buildingDirectory.ts`, `buildTSTZone.ts`, `hkRealWorldExpansion.ts`, `buildingInteriors.ts`, `hiddenBoxes.ts`, `worldObjects500.ts`.
-- `src/storage/indexedDb.ts`: Capa de persistencia IndexedDB v4, 11 ObjectStores y backup/restore JSON.
+- `src/storage/indexedDb.ts`: Capa de persistencia IndexedDB v4, 11 ObjectStores, `DEFAULT_TOUCH_LAYOUT` anti-solapamiento con migración automática y backup/restore JSON.
 
 ## 3. Esquema de Almacenamiento Local
 - **localStorage / sessionStorage**: No se utilizan (0 claves; toda la persistencia se delega a IndexedDB).

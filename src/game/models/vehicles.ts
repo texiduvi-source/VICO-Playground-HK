@@ -790,11 +790,11 @@ export function createKmbBus(
   const poleMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.3, metalness: 0.65 });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: '#e0f2fe',
-    roughness: 0.04,
-    metalness: 0.06,
-    transmission: 0.22,
+    roughness: 0.05,
+    metalness: 0.08,
+    clearcoat: 0.85,
     transparent: true,
-    opacity: 0.11,
+    opacity: 0.14,
     depthWrite: false,
   });
   const tireMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.85 });
@@ -1183,9 +1183,10 @@ export function createHkMinibus(
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: '#e0f2fe',
     roughness: 0.05,
-    transmission: 0.2,
+    metalness: 0.08,
+    clearcoat: 0.85,
     transparent: true,
-    opacity: 0.12,
+    opacity: 0.15,
     depthWrite: false,
   });
   const doorGlassMat = new THREE.MeshPhysicalMaterial({

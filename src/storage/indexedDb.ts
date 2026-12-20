@@ -31,11 +31,11 @@ export const STORE_LEGO_ROOMS = 'lego_rooms';
 export const INITIAL_OCTOPUS_HKD = 1_000_000_000;
 
 export const DEFAULT_TOUCH_LAYOUT: TouchControlsLayout = {
-  moveStick: { xPct: 4, yPct: 14, scale: 1.0 },
-  lookStick: { xPct: 82, yPct: 14, scale: 1.0 },
-  jumpBtn: { xPct: 72, yPct: 24, scale: 1.0 },
-  sprintBtn: { xPct: 72, yPct: 14, scale: 1.0 },
-  actionBtn: { xPct: 44, yPct: 15, scale: 1.0 },
+  moveStick: { xPct: 3, yPct: 14, scale: 0.9, opacity: 0.92 },
+  lookStick: { xPct: 80, yPct: 14, scale: 0.9, opacity: 0.92 },
+  jumpBtn: { xPct: 62, yPct: 30, scale: 0.85, opacity: 0.94 },
+  sprintBtn: { xPct: 30, yPct: 30, scale: 0.85, opacity: 0.94 },
+  actionBtn: { xPct: 43, yPct: 16, scale: 0.92, opacity: 0.95 },
 };
 
 export const DEFAULT_SAVE_STATE: SaveStateRecord = {
@@ -257,11 +257,23 @@ export async function loadUserProfile(): Promise<UserProfileRecord> {
   try {
     const profile = await getRecord<UserProfileRecord>(STORE_PROFILE, 'profile');
     if (profile) {
+      const rawLayout = profile.touchLayout;
+      const isLegacyOverlappingDefault =
+        rawLayout &&
+        rawLayout.jumpBtn?.xPct === 72 &&
+        rawLayout.jumpBtn?.yPct === 24 &&
+        rawLayout.sprintBtn?.xPct === 72 &&
+        rawLayout.sprintBtn?.yPct === 14 &&
+        rawLayout.lookStick?.xPct === 82 &&
+        rawLayout.lookStick?.yPct === 14;
+      const resolvedTouchLayout: TouchControlsLayout = isLegacyOverlappingDefault
+        ? { ...DEFAULT_TOUCH_LAYOUT }
+        : { ...DEFAULT_TOUCH_LAYOUT, ...(rawLayout || {}) };
       return {
         ...DEFAULT_USER_PROFILE,
         ...profile,
         subtitles: { ...DEFAULT_USER_PROFILE.subtitles, ...(profile.subtitles || {}) },
-        touchLayout: { ...DEFAULT_TOUCH_LAYOUT, ...(profile.touchLayout || {}) },
+        touchLayout: resolvedTouchLayout,
       };
     }
   } catch {

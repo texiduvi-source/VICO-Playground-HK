@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -8,6 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   areInteriorHdAssetsCached,
+  createSafeWebGLRenderer,
   detectSoftwareWebGL,
   preloadInteriorHdPack,
   setMaterialQualityTier,
@@ -155,6 +156,8 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
     ref
   ) => {
     const mountRef = useRef<HTMLDivElement | null>(null);
+    const [webglNotice, setWebglNotice] = useState<string | null>(null);
+    const [retryNonce, setRetryNonce] = useState(0);
 
     const cameraModeRef = useRef(cameraMode);
     cameraModeRef.current = cameraMode;
@@ -833,14 +836,19 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
         isSoftwareGl || q === 'low'
           ? 1
           : q === 'medium'
-          ? Math.min(window.devicePixelRatio, 1.35)
-          : Math.min(window.devicePixelRatio, 1.75);
+          ? Math.min(window.devicePixelRatio, 1.25)
+          : Math.min(window.devicePixelRatio, 1.5);
 
-      const renderer = new THREE.WebGLRenderer({
+      const renderer = createSafeWebGLRenderer({
         antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
         preserveDrawingBuffer: false,
       });
+      if (!renderer) {
+        setWebglNotice('No se pudo crear el contexto gráfico WebGL. Cierra otras pestañas 3D y pulsa Reintentar.');
+        return;
+      }
+      setWebglNotice(null);
+
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
@@ -852,13 +860,18 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
 
       let contextLost = false;
       let composerFailed = false;
+      let cubeCamFailed = false;
       const handleContextLost = (e: Event) => {
         e.preventDefault();
         contextLost = true;
+        composerFailed = true;
+        setWebglNotice('Contexto gráfico WebGL pausado por memoria. Restaurando vista 3D...');
       };
       const handleContextRestored = () => {
         contextLost = false;
         composerFailed = false;
+        cubeCamFailed = false;
+        setWebglNotice(null);
       };
       renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
@@ -867,10 +880,15 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       scene.background = new THREE.Color('#8ec5f8');
       scene.fog = new THREE.FogExp2('#a8d2f8', 0.00145);
 
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const baseEnvTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environment = baseEnvTexture;
-      pmrem.dispose();
+      let baseEnvTexture: THREE.Texture | null = null;
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        baseEnvTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        scene.environment = baseEnvTexture;
+        pmrem.dispose();
+      } catch {
+        baseEnvTexture = null;
+      }
 
       // Small near plane (0.08) so 1st-person vehicle dashboards & steering wheels render cleanly without clipping; far=980 for Victoria Peak & cloud vistas
       const camera = new THREE.PerspectiveCamera(
@@ -884,88 +902,104 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       let bloomPass: UnrealBloomPass | null = null;
       let gaussianGlowPass: ShaderPass | null = null;
       if (!isSoftwareGl) {
-        composer = new EffectComposer(renderer);
-        composer.addPass(new RenderPass(scene, camera));
-        bloomPass = new UnrealBloomPass(
-          new THREE.Vector2(
-            Math.max(256, Math.floor(container.clientWidth / 2)),
-            Math.max(256, Math.floor(container.clientHeight / 2))
-          ),
-          0.26,
-          0.72,
-          0.76
-        );
-        composer.addPass(bloomPass);
+        try {
+          composer = new EffectComposer(renderer);
+          composer.addPass(new RenderPass(scene, camera));
+          bloomPass = new UnrealBloomPass(
+            new THREE.Vector2(
+              Math.max(256, Math.floor(container.clientWidth / 2)),
+              Math.max(256, Math.floor(container.clientHeight / 2))
+            ),
+            0.26,
+            0.72,
+            0.76
+          );
+          composer.addPass(bloomPass);
 
-        // Soft 9-tap Gaussian Halation + Luminosity Lift + Cinematic Contrast/Vignette Shader
-        const GaussianGlowShader = {
-          uniforms: {
-            tDiffuse: { value: null },
-            uResolution: {
-              value: new THREE.Vector2(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight)),
+          // Soft 9-tap Gaussian Halation + Luminosity Lift + Cinematic Contrast/Vignette Shader
+          const GaussianGlowShader = {
+            uniforms: {
+              tDiffuse: { value: null },
+              uResolution: {
+                value: new THREE.Vector2(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight)),
+              },
+              uIntensity: { value: 0.16 },
+              uSaturation: { value: 1.09 },
             },
-            uIntensity: { value: 0.16 },
-            uSaturation: { value: 1.09 },
-          },
-          vertexShader: /* glsl */ `
-            varying vec2 vUv;
-            void main() {
-              vUv = uv;
-              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-            }
-          `,
-          fragmentShader: /* glsl */ `
-            uniform sampler2D tDiffuse;
-            uniform vec2 uResolution;
-            uniform float uIntensity;
-            uniform float uSaturation;
-            varying vec2 vUv;
+            vertexShader: /* glsl */ `
+              varying vec2 vUv;
+              void main() {
+                vUv = uv;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+              }
+            `,
+            fragmentShader: /* glsl */ `
+              uniform sampler2D tDiffuse;
+              uniform vec2 uResolution;
+              uniform float uIntensity;
+              uniform float uSaturation;
+              varying vec2 vUv;
 
-            void main() {
-              vec2 texel = (1.0 / max(uResolution, vec2(1.0))) * 2.1;
-              vec3 base = texture2D(tDiffuse, vUv).rgb;
+              void main() {
+                vec2 texel = (1.0 / max(uResolution, vec2(1.0))) * 2.1;
+                vec3 base = texture2D(tDiffuse, vUv).rgb;
 
-              // Separable-style 9-tap Gaussian kernel for soft dreamy HK glow
-              vec3 blur = base * 0.227027;
-              blur += texture2D(tDiffuse, vUv + vec2( texel.x, 0.0)).rgb * 0.12;
-              blur += texture2D(tDiffuse, vUv + vec2(-texel.x, 0.0)).rgb * 0.12;
-              blur += texture2D(tDiffuse, vUv + vec2(0.0,  texel.y)).rgb * 0.12;
-              blur += texture2D(tDiffuse, vUv + vec2(0.0, -texel.y)).rgb * 0.12;
-              blur += texture2D(tDiffuse, vUv + vec2( texel.x,  texel.y)).rgb * 0.073243;
-              blur += texture2D(tDiffuse, vUv + vec2(-texel.x,  texel.y)).rgb * 0.073243;
-              blur += texture2D(tDiffuse, vUv + vec2( texel.x, -texel.y)).rgb * 0.073243;
-              blur += texture2D(tDiffuse, vUv + vec2(-texel.x, -texel.y)).rgb * 0.073243;
+                // Separable-style 9-tap Gaussian kernel for soft dreamy HK glow
+                vec3 blur = base * 0.227027;
+                blur += texture2D(tDiffuse, vUv + vec2( texel.x, 0.0)).rgb * 0.12;
+                blur += texture2D(tDiffuse, vUv + vec2(-texel.x, 0.0)).rgb * 0.12;
+                blur += texture2D(tDiffuse, vUv + vec2(0.0,  texel.y)).rgb * 0.12;
+                blur += texture2D(tDiffuse, vUv + vec2(0.0, -texel.y)).rgb * 0.12;
+                blur += texture2D(tDiffuse, vUv + vec2( texel.x,  texel.y)).rgb * 0.073243;
+                blur += texture2D(tDiffuse, vUv + vec2(-texel.x,  texel.y)).rgb * 0.073243;
+                blur += texture2D(tDiffuse, vUv + vec2( texel.x, -texel.y)).rgb * 0.073243;
+                blur += texture2D(tDiffuse, vUv + vec2(-texel.x, -texel.y)).rgb * 0.073243;
 
-              float lum = dot(blur, vec3(0.2126, 0.7152, 0.0722));
-              float haloMask = smoothstep(0.48, 1.05, lum);
-              vec3 color = base + blur * haloMask * uIntensity;
+                float lum = dot(blur, vec3(0.2126, 0.7152, 0.0722));
+                float haloMask = smoothstep(0.48, 1.05, lum);
+                vec3 color = base + blur * haloMask * uIntensity;
 
-              // Gentle vibrancy & subtle luminosity curve
-              float cLum = dot(color, vec3(0.2126, 0.7152, 0.0722));
-              color = mix(vec3(cLum), color, uSaturation);
-              color = max(vec3(0.0), color);
+                // Gentle vibrancy & subtle luminosity curve
+                float cLum = dot(color, vec3(0.2126, 0.7152, 0.0722));
+                color = mix(vec3(cLum), color, uSaturation);
+                color = max(vec3(0.0), color);
 
-              // Subtle optical vignette
-              vec2 d = vUv - 0.5;
-              float vig = 1.0 - dot(d, d) * 0.28;
-              color *= clamp(vig, 0.78, 1.0);
+                // Subtle optical vignette
+                vec2 d = vUv - 0.5;
+                float vig = 1.0 - dot(d, d) * 0.28;
+                color *= clamp(vig, 0.78, 1.0);
 
-              gl_FragColor = vec4(color, 1.0);
-            }
-          `,
-        };
-        gaussianGlowPass = new ShaderPass(GaussianGlowShader);
-        composer.addPass(gaussianGlowPass);
-        composer.addPass(new OutputPass());
+                gl_FragColor = vec4(color, 1.0);
+              }
+            `,
+          };
+          gaussianGlowPass = new ShaderPass(GaussianGlowShader);
+          composer.addPass(gaussianGlowPass);
+          composer.addPass(new OutputPass());
+        } catch {
+          composer?.dispose();
+          composer = null;
+          bloomPass = null;
+          gaussianGlowPass = null;
+          composerFailed = true;
+        }
       }
 
-      const cubeRT = !isSoftwareGl
-        ? new THREE.WebGLCubeRenderTarget(128, {
+      let cubeRT: THREE.WebGLCubeRenderTarget | null = null;
+      let cubeCam: THREE.CubeCamera | null = null;
+      if (!isSoftwareGl) {
+        try {
+          cubeRT = new THREE.WebGLCubeRenderTarget(128, {
             generateMipmaps: true,
             minFilter: THREE.LinearMipmapLinearFilter,
-          })
-        : null;
-      const cubeCam = cubeRT ? new THREE.CubeCamera(0.5, 320, cubeRT) : null;
+          });
+          cubeCam = new THREE.CubeCamera(0.5, 320, cubeRT);
+        } catch {
+          cubeRT = null;
+          cubeCam = null;
+          cubeCamFailed = true;
+        }
+      }
 
       const hemiLight = new THREE.HemisphereLight('#cffafe', '#334155', 0.84);
       scene.add(hemiLight);
@@ -973,7 +1007,7 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       const sunLight = new THREE.DirectionalLight('#fffbeb', 1.32);
       sunLight.position.set(45, 72, 35);
       sunLight.castShadow = !isSoftwareGl;
-      const shadowDim = initialQuality === 'low' ? 512 : 2048;
+      const shadowDim = initialQuality === 'low' ? 512 : initialQuality === 'ultra' ? 1536 : 1024;
       sunLight.shadow.mapSize.set(shadowDim, shadowDim);
       sunLight.shadow.camera.near = 6;
       sunLight.shadow.camera.far = 230;
@@ -1285,12 +1319,25 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       const tmpSky = new THREE.Color();
       const activeStopQueueByVeh = new Map<string, StopQueueGroup | null>();
 
-      function afterDraw(cb: () => void) {
-        const gl = renderer.getContext() as WebGL2RenderingContext;
+      const afterDraw = (cb: () => void): void => {
+        if (disposed || contextLost) {
+          frameId = window.setTimeout(cb, 120);
+          return;
+        }
+        const rawGl = renderer.getContext();
+        const maybeWebGL2 = rawGl as Partial<WebGL2RenderingContext> | null;
+        if (!maybeWebGL2 || typeof maybeWebGL2.fenceSync !== 'function' || typeof maybeWebGL2.getSyncParameter !== 'function' || typeof maybeWebGL2.deleteSync !== 'function') {
+          frameId = window.setTimeout(cb, 80);
+          return;
+        }
+        const gl = rawGl as WebGL2RenderingContext;
         const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
         gl.flush();
         const poll = () => {
-          if (disposed) return;
+          if (disposed) {
+            if (sync) gl.deleteSync(sync);
+            return;
+          }
           const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
           if (state === gl.UNSIGNALED) {
             frameId = window.setTimeout(poll, 5);
@@ -1375,7 +1422,7 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
           });
         }
         if (world.streetExpansion) {
-          world.streetExpansion.updateStreaming(playerState.x, playerState.z, playerState.y > 18);
+          world.streetExpansion.updateStreaming(playerState.x, playerState.z, false);
         }
 
         // Real Hong Kong Time (UTC+8) 20:00 Symphony of Lights / Fireworks OR Game 20:00..21:20 OR Manual toggle
@@ -2583,8 +2630,9 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
         frameCounter++;
         const qTier = profileRef.current.graphicsQuality || 'medium';
         if (!contextLost) {
-          if (!isSoftwareGl && cubeCam && cubeRT && qTier === 'ultra') {
-            if (frameCounter % 75 === 1) {
+          const isFlyingHigh = playerState.y > 16 || Boolean(playerState.drivingVehicle?.teslaProps?.flying);
+          if (!isSoftwareGl && !cubeCamFailed && !isFlyingHigh && cubeCam && cubeRT && qTier === 'ultra') {
+            if (frameCounter % 180 === 1) {
               try {
                 const prevAvatarVis = playerAvatar.root.visible;
                 playerAvatar.root.visible = false;
@@ -2594,6 +2642,7 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
                 world.waterMat.envMap = cubeRT.texture;
                 scene.environment = cubeRT.texture;
               } catch {
+                cubeCamFailed = true;
                 world.waterMat.envMap = null;
                 scene.environment = baseEnvTexture;
               }
@@ -2620,7 +2669,11 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
               composer.render();
             } catch {
               composerFailed = true;
-              renderer.render(scene, camera);
+              try {
+                renderer.render(scene, camera);
+              } catch {
+                // Keep loop alive until WebGL context recovers
+              }
             }
           } else {
             try {
@@ -2894,12 +2947,18 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
         renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
         composer?.dispose();
         cubeRT?.dispose();
+        baseEnvTexture?.dispose();
         renderer.dispose();
+        try {
+          renderer.forceContextLoss();
+        } catch {
+          // Context already released
+        }
         if (renderer.domElement.parentNode === container) {
           container.removeChild(renderer.domElement);
         }
       };
-    }, []);
+    }, [retryNonce]);
 
     useEffect(() => {
       const q = profile.graphicsQuality || 'medium';
@@ -2910,8 +2969,8 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
           eng.isSoftwareGl || q === 'low'
             ? 1
             : q === 'medium'
-            ? Math.min(window.devicePixelRatio, 1.35)
-            : Math.min(window.devicePixelRatio, 1.75);
+            ? Math.min(window.devicePixelRatio, 1.25)
+            : Math.min(window.devicePixelRatio, 1.5);
         eng.renderer.setPixelRatio(pr);
       }
     }, [profile.graphicsQuality]);
@@ -2944,6 +3003,39 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       engineRef.current?.world.syncLegoRooms(legoRooms);
     }, [legoRooms]);
 
-    return <div ref={mountRef} className="w-full h-full relative bg-[#0b0f17]" />;
+    return (
+      <div className="w-full h-full relative bg-[#0b0f17]">
+        <div ref={mountRef} className="w-full h-full relative" />
+        {webglNotice && (
+          <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06090f]/95 p-6 text-slate-100">
+            <div className="ffxv-panel w-full max-w-md p-6 space-y-4">
+              <p className="font-ffxv text-base font-bold text-[#f6e2ad]">
+                Recuperación Gráfica WebGL
+              </p>
+              <p className="text-xs text-slate-300 leading-relaxed">{webglNotice}</p>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWebglNotice(null);
+                    setRetryNonce((n) => n + 1);
+                  }}
+                  className="ffxv-action-btn flex-1 px-4 py-2.5 text-xs font-bold cursor-pointer"
+                >
+                  Reintentar vista 3D
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="flex-1 px-4 py-2.5 text-xs font-semibold border border-[#e8cb82]/50 bg-slate-900/90 hover:bg-slate-800 text-[#f6e2ad] cursor-pointer"
+                >
+                  Recargar juego
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   }
 );

@@ -42,19 +42,71 @@ export function areInteriorHdAssetsCached(): boolean {
   return interiorHdAssetsCached;
 }
 
+let cachedSoftwareWebGL: boolean | null = null;
+
 export function detectSoftwareWebGL(): boolean {
+  if (cachedSoftwareWebGL !== null) return cachedSoftwareWebGL;
   try {
     const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return true;
+    const gl = canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false });
+    if (!gl) {
+      cachedSoftwareWebGL = true;
+      return true;
+    }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    cachedSoftwareWebGL = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return cachedSoftwareWebGL;
   } catch {
+    cachedSoftwareWebGL = true;
     return true;
   }
+}
+
+export function createSafeWebGLRenderer(options: {
+  antialias: boolean;
+  preserveDrawingBuffer?: boolean;
+}): THREE.WebGLRenderer | null {
+  const attempts: THREE.WebGLRendererParameters[] = [
+    {
+      antialias: options.antialias,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
+      failIfMajorPerformanceCaveat: false,
+    },
+    {
+      antialias: false,
+      powerPreference: 'default',
+      preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
+      failIfMajorPerformanceCaveat: false,
+    },
+    {
+      antialias: false,
+      alpha: false,
+      depth: true,
+      stencil: false,
+      powerPreference: 'low-power',
+      preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
+      failIfMajorPerformanceCaveat: false,
+    },
+  ];
+
+  for (const params of attempts) {
+    try {
+      const renderer = new THREE.WebGLRenderer(params);
+      const gl = renderer.getContext();
+      if (gl && !gl.isContextLost()) {
+        return renderer;
+      }
+      renderer.dispose();
+    } catch {
+      // Try next fallback configuration
+    }
+  }
+  return null;
 }
 
 export function createCanvasTexture(

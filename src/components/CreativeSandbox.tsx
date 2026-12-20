@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Send, Sparkles, PlusCircle, BookmarkPlus, RotateCcw } from 'lucide-react';
-import { detectSoftwareWebGL } from '../game/materials';
+import { createSafeWebGLRenderer, detectSoftwareWebGL } from '../game/materials';
 import { createArticulatedAvatar } from '../game/models/avatarBuilder';
 import { buildSandboxAssetMesh } from '../game/models/sandboxGenerator';
 import {
@@ -193,20 +193,39 @@ export const CreativeSandbox: React.FC<CreativeSandboxProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
-    const renderer = new THREE.WebGLRenderer({ antialias: !isSoftwareGl, powerPreference: 'high-performance' });
+    const renderer = createSafeWebGLRenderer({ antialias: !isSoftwareGl });
+    if (!renderer) return;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(container.clientWidth, Math.max(1, container.clientHeight));
     container.appendChild(renderer.domElement);
+
+    let contextLost = false;
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+    };
+    const handleContextRestored = () => {
+      contextLost = false;
+      requestRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#111827');
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    let envTexture: THREE.Texture | null = null;
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTexture;
+      pmrem.dispose();
+    } catch {
+      envTexture = null;
+    }
 
     const camera = new THREE.PerspectiveCamera(
       45,
@@ -254,11 +273,24 @@ export const CreativeSandbox: React.FC<CreativeSandboxProps> = ({
     let disposed = false;
 
     const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (disposed || contextLost) {
+        frameId = window.setTimeout(cb, 120);
+        return;
+      }
+      const rawGl = renderer.getContext();
+      const maybeWebGL2 = rawGl as Partial<WebGL2RenderingContext> | null;
+      if (!maybeWebGL2 || typeof maybeWebGL2.fenceSync !== 'function' || typeof maybeWebGL2.getSyncParameter !== 'function' || typeof maybeWebGL2.deleteSync !== 'function') {
+        frameId = window.setTimeout(cb, 80);
+        return;
+      }
+      const gl = rawGl as WebGL2RenderingContext;
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
       const poll = () => {
-        if (disposed) return;
+        if (disposed) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
         const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
         if (state === gl.UNSIGNALED) {
           frameId = window.setTimeout(poll, 5);
@@ -271,17 +303,25 @@ export const CreativeSandbox: React.FC<CreativeSandboxProps> = ({
     };
 
     const requestRender = () => {
-      if (disposed) return;
+      if (disposed || contextLost) return;
       if (renderBusy) {
         renderDirty = true;
         return;
       }
       renderBusy = true;
       frameId = requestAnimationFrame(() => {
-        if (disposed) return;
+        if (disposed || contextLost) {
+          renderBusy = false;
+          return;
+        }
         renderDirty = false;
         controls.update();
-        renderer.render(scene, camera);
+        try {
+          renderer.render(scene, camera);
+        } catch {
+          renderBusy = false;
+          return;
+        }
         const done = () => {
           renderBusy = false;
           if (renderDirty) requestRender();
@@ -312,11 +352,20 @@ export const CreativeSandbox: React.FC<CreativeSandboxProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       controls.dispose();
+      envTexture?.dispose();
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Context already released
+      }
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
+      sceneRefs.current = null;
     };
   }, []);
 

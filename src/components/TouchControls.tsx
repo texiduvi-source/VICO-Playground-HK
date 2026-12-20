@@ -26,27 +26,27 @@ const CONTROL_LABELS: ReadonlyArray<{ key: ControlKey; label: string }> = [
 ];
 
 const PRESET_CLASSIC: TouchControlsLayout = {
-  moveStick: { xPct: 4, yPct: 14, scale: 1.0, opacity: 0.92 },
-  lookStick: { xPct: 82, yPct: 14, scale: 1.0, opacity: 0.92 },
-  jumpBtn: { xPct: 72, yPct: 24, scale: 1.0, opacity: 0.94 },
-  sprintBtn: { xPct: 72, yPct: 14, scale: 1.0, opacity: 0.94 },
-  actionBtn: { xPct: 44, yPct: 15, scale: 1.0, opacity: 0.95 },
+  moveStick: { xPct: 3, yPct: 14, scale: 0.9, opacity: 0.92 },
+  lookStick: { xPct: 80, yPct: 14, scale: 0.9, opacity: 0.92 },
+  jumpBtn: { xPct: 62, yPct: 30, scale: 0.85, opacity: 0.94 },
+  sprintBtn: { xPct: 30, yPct: 30, scale: 0.85, opacity: 0.94 },
+  actionBtn: { xPct: 43, yPct: 16, scale: 0.92, opacity: 0.95 },
 };
 
 const PRESET_LEFTY: TouchControlsLayout = {
-  moveStick: { xPct: 82, yPct: 14, scale: 1.0, opacity: 0.92 },
-  lookStick: { xPct: 4, yPct: 14, scale: 1.0, opacity: 0.92 },
-  jumpBtn: { xPct: 18, yPct: 24, scale: 1.0, opacity: 0.94 },
-  sprintBtn: { xPct: 18, yPct: 14, scale: 1.0, opacity: 0.94 },
-  actionBtn: { xPct: 44, yPct: 15, scale: 1.0, opacity: 0.95 },
+  moveStick: { xPct: 80, yPct: 14, scale: 0.9, opacity: 0.92 },
+  lookStick: { xPct: 3, yPct: 14, scale: 0.9, opacity: 0.92 },
+  jumpBtn: { xPct: 30, yPct: 30, scale: 0.85, opacity: 0.94 },
+  sprintBtn: { xPct: 62, yPct: 30, scale: 0.85, opacity: 0.94 },
+  actionBtn: { xPct: 43, yPct: 16, scale: 0.92, opacity: 0.95 },
 };
 
 const PRESET_COMPACT: TouchControlsLayout = {
-  moveStick: { xPct: 3, yPct: 12, scale: 0.85, opacity: 0.78 },
-  lookStick: { xPct: 84, yPct: 12, scale: 0.85, opacity: 0.78 },
-  jumpBtn: { xPct: 74, yPct: 22, scale: 0.85, opacity: 0.82 },
-  sprintBtn: { xPct: 74, yPct: 12, scale: 0.85, opacity: 0.82 },
-  actionBtn: { xPct: 45, yPct: 14, scale: 0.88, opacity: 0.88 },
+  moveStick: { xPct: 3, yPct: 13, scale: 0.82, opacity: 0.78 },
+  lookStick: { xPct: 82, yPct: 13, scale: 0.82, opacity: 0.78 },
+  jumpBtn: { xPct: 63, yPct: 29, scale: 0.78, opacity: 0.82 },
+  sprintBtn: { xPct: 29, yPct: 29, scale: 0.78, opacity: 0.82 },
+  actionBtn: { xPct: 44, yPct: 15, scale: 0.85, opacity: 0.88 },
 };
 
 interface StickProps {
@@ -194,9 +194,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     });
   };
 
-  const wrapStyle = (slot: TouchControlSlot): React.CSSProperties => ({
-    left: `${slot.xPct}%`,
-    bottom: `${slot.yPct}%`,
+  const wrapStyle = (slot: TouchControlSlot, isStick = false): React.CSSProperties => ({
+    left: isStick
+      ? `clamp(8px, ${slot.xPct}%, calc(100vw - ${Math.round(104 * slot.scale)}px))`
+      : `clamp(8px, ${slot.xPct}%, calc(100vw - ${Math.round(52 * slot.scale)}px))`,
+    bottom: `clamp(52px, ${slot.yPct}%, calc(100vh - ${Math.round((isStick ? 124 : 58) * slot.scale)}px))`,
     transform: `scale(${slot.scale})`,
     transformOrigin: 'bottom left',
     opacity: editMode ? Math.max(0.55, slot.opacity ?? 0.94) : (slot.opacity ?? 0.94),
@@ -331,7 +333,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
       {/* Move Joystick */}
       <div
-        style={wrapStyle(layout.moveStick)}
+        style={wrapStyle(layout.moveStick, true)}
         onPointerDown={(e) => startDrag('moveStick', e)}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
@@ -349,7 +351,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
       {/* Look Joystick */}
       <div
-        style={wrapStyle(layout.lookStick)}
+        style={wrapStyle(layout.lookStick, true)}
         onPointerDown={(e) => startDrag('lookStick', e)}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
@@ -389,7 +391,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           onPointerLeave={() => {
             virtualInputRef.current.jumpRequested = false;
           }}
-          className="w-14 h-14 rounded-full bg-[#090d16]/85 border border-[#d0ae66]/55 text-xs font-semibold text-[#f6e2ad] active:scale-95 cursor-pointer shadow-lg select-none touch-none"
+          className="w-11 h-11 rounded-full bg-[#090d16]/85 border border-[#d0ae66]/55 text-[10px] font-semibold text-[#f6e2ad] active:scale-95 cursor-pointer shadow-lg select-none touch-none"
         >
           Saltar
         </button>
@@ -411,7 +413,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             setSprintOn(next);
             virtualInputRef.current.sprint = next;
           }}
-          className={`w-14 h-14 rounded-full border text-xs font-semibold active:scale-95 cursor-pointer shadow-lg transition ${
+          className={`w-11 h-11 rounded-full border text-[10px] font-semibold active:scale-95 cursor-pointer shadow-lg transition ${
             sprintOn
               ? 'bg-gradient-to-br from-[#e8cb82] to-[#c8a258] border-[#f6e2ad] text-[#090d16]'
               : 'bg-[#090d16]/85 border-[#d0ae66]/50 text-slate-200'
