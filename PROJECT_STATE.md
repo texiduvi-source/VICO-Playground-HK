@@ -13,7 +13,7 @@
 - `src/main.tsx`, `src/App.tsx`, `src/index.css`: Inicialización React (con `ErrorBoundary`), orquestador principal (HUD con botón de recarga segura, dock principal ocultable y anclable Abajo/Izq/Der, modo `Solo Conducir` en vehículos para ocultar menús manteniendo HUD vehicular elevado y controles de movimiento/cámara, mini pop-up FFXV de 700 preguntas en cantonés con atajos 1–4, racha, XP, jyutping/EN/ES y TTS local, watchdog de precarga 9s, co-op y loop global) y estilos Tailwind 4 + tema FFXV (`ffxv-panel`, `ffxv-choice`, `ffxv-diamond`).
 - `src/components/`:
   - `ErrorBoundary.tsx`: Pantalla de recuperación FFXV ante fallos React con botones Reintentar y Recargar juego.
-  - `WorldViewport.tsx`: Viewport Three.js 60fps con `createSafeWebGLRenderer` (fallbacks WebGL2/WebGL1 y overlay de recuperación sin colgar React), liberación `forceContextLoss()` + `baseEnvTexture.dispose()`, streaming por cercanía (sin `forceShowAll` en vuelo), `CubeCamera` desactivada en vuelo alto y cada 180 frames, `afterDraw` seguro y fallback `try/catch` en `composer.render()`/`renderer.render()`.
+  - `WorldViewport.tsx`: Viewport Three.js 60fps con `createSafeWebGLRenderer` (fallbacks WebGL2/WebGL1 y overlay de recuperación sin colgar React), `renderer.compile()` inicial, sin `EffectComposer` en calidad baja, `viewportW/H` en caché, sombras ajustadas a rejilla de 2m, streaming throttled, `CubeCamera` desactivada en vuelo alto y cada 180 frames, `afterDraw` seguro y fallback `try/catch` en `composer.render()`/`renderer.render()`.
   - `SpeechBubbleOverlay.tsx`: Bocadillos 2D estilo FFXV/PlayStation Home con respuestas rápidas numeradas y SFX cristalino.
   - `TouchControls.tsx`: Joysticks y botones virtuales (incl. Acción `[E]`, Saltar y Correr más pequeños y separados sin solapamiento con clamping de viewport) con editor interactivo FFXV (escala, opacidad, presets Clásico/Zurdo/Compacto y arrastre).
   - `BydAndMissionPanel.tsx`: Concesionario BYD y misiones de 4 respuestas estilo FFXV con atajos 1–4/flechas/Enter y SFX cristalino.
@@ -35,9 +35,9 @@
   - `games/boardGamesBank.ts`: Reglas, lógica de estado y preguntas de minijuegos de mesa.
   - `lego/legoCatalog.ts`: Catálogo ampliado de rascacielos, ascensores, mobiliario, texturas y colores para el modo Lego.
   - `models/`: `avatarBuilder.ts`, `vehicles.ts`, `bydAndFleet.ts`, `sandboxGenerator.ts`.
-  - `world/`: `streetExpansionAndDetails.ts`.
+  - `world/`: `streetExpansionAndDetails.ts` (6 distritos streamables en TST y HK Island con `InstancedMesh`: calles, aceras, farolas, árboles, mobiliario, marquesinas y torres).
   - `net/coopClient.ts`: Cliente WebSocket/Web Bluetooth/BroadcastChannel para sincronización multijugador en tiempo real.
-  - `zones/tsim-sha-tsui/`: `buildingDirectory.ts`, `buildTSTZone.ts`, `hkRealWorldExpansion.ts`, `buildingInteriors.ts`, `hiddenBoxes.ts`, `worldObjects500.ts`.
+  - `zones/tsim-sha-tsui/`: `buildingDirectory.ts`, `buildTSTZone.ts` (puente colgante/atirantado realista con `InstancedMesh`, pórticos bilingües, catenarias y límites ampliados), `hkRealWorldExpansion.ts`, `buildingInteriors.ts`, `hiddenBoxes.ts`, `worldObjects500.ts`.
 - `src/storage/indexedDb.ts`: Capa de persistencia IndexedDB v4, 11 ObjectStores, `DEFAULT_TOUCH_LAYOUT` anti-solapamiento con migración automática y backup/restore JSON.
 
 ## 3. Esquema de Almacenamiento Local

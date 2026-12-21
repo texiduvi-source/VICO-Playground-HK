@@ -901,7 +901,7 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       let composer: EffectComposer | null = null;
       let bloomPass: UnrealBloomPass | null = null;
       let gaussianGlowPass: ShaderPass | null = null;
-      if (!isSoftwareGl) {
+      if (!isSoftwareGl && initialQuality !== 'low') {
         try {
           composer = new EffectComposer(renderer);
           composer.addPass(new RenderPass(scene, camera));
@@ -1030,6 +1030,13 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       const world = buildTSTZone(maxAnisotropy, isSoftwareGl);
       world.setFoundHiddenBoxes(foundHiddenBoxesRef.current);
       scene.add(world.root);
+      if (!isSoftwareGl) {
+        try {
+          renderer.compile(scene, camera);
+        } catch {
+          // Safe fallback if driver rejects early shader compile
+        }
+      }
 
       const coopAvatars = new Map<string, { avatar: ArticulatedAvatar; walkCycle: number }>();
 
@@ -1287,21 +1294,31 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
 
+      let viewportW = Math.max(1, container.clientWidth);
+      let viewportH = Math.max(1, container.clientHeight);
       const onResize = () => {
         if (!container) return;
-        const w = container.clientWidth;
-        const h = Math.max(1, container.clientHeight);
-        camera.aspect = w / h;
+        viewportW = Math.max(1, container.clientWidth);
+        viewportH = Math.max(1, container.clientHeight);
+        camera.aspect = viewportW / viewportH;
         camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
-        composer?.setSize(w, h);
-        bloomPass?.resolution.set(Math.max(256, Math.floor(w / 2)), Math.max(256, Math.floor(h / 2)));
+        renderer.setSize(viewportW, viewportH);
+        composer?.setSize(viewportW, viewportH);
+        bloomPass?.resolution.set(Math.max(256, Math.floor(viewportW / 2)), Math.max(256, Math.floor(viewportH / 2)));
+        if (gaussianGlowPass) {
+          gaussianGlowPass.uniforms.uResolution.value.set(viewportW, viewportH);
+        }
       };
       window.addEventListener('resize', onResize);
 
       let frameCounter = 0;
       let rushHourCount = world.updateRushHourQueue(gameTimeRef.current);
       let interiorPreloadTriggered = false;
+      let lastSunGridX = NaN;
+      let lastSunGridZ = NaN;
+      let lastStreamX = NaN;
+      let lastStreamZ = NaN;
+      let lastGlowSent = -1;
 
       const clock = new THREE.Clock();
       let frameId = 0;
@@ -1401,11 +1418,21 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
         const altClearFactor = playerState.y > 40 || cameraModeRef.current === 'drone' ? 0.62 : 1;
         fogObj.density = (rainNow ? 0.0021 : 0.00145) * altClearFactor;
         sunLight.intensity = THREE.MathUtils.lerp(1.32, 0.32, nightFactor) * (rainNow ? 0.66 : 1);
-        sunLight.target.position.set(playerState.x, 0, playerState.z);
-        sunLight.position.set(playerState.x + 48, 74, playerState.z + 36);
+        const sunGridX = Math.round(playerState.x / 2) * 2;
+        const sunGridZ = Math.round(playerState.z / 2) * 2;
+        if (sunGridX !== lastSunGridX || sunGridZ !== lastSunGridZ) {
+          lastSunGridX = sunGridX;
+          lastSunGridZ = sunGridZ;
+          sunLight.target.position.set(sunGridX, 0, sunGridZ);
+          sunLight.position.set(sunGridX + 48, 74, sunGridZ + 36);
+        }
         hemiLight.intensity = THREE.MathUtils.lerp(0.84, 0.38, nightFactor);
         rimLight.intensity = THREE.MathUtils.lerp(0.54, 0.42, nightFactor);
-        world.setLightGlowIntensity(profileRef.current.lightGlowIntensity ?? 0.78);
+        const curGlow = profileRef.current.lightGlowIntensity ?? 0.78;
+        if (Math.abs(curGlow - lastGlowSent) > 0.005) {
+          lastGlowSent = curGlow;
+          world.setLightGlowIntensity(curGlow);
+        }
         world.setDayNightVisuals(nightFactor);
         world.skyDome.update(hr, nightFactor, rainNow ? 1 : 0, camera.position.x, camera.position.z, elapsed);
         world.updateSpecialLights(elapsed, nightFactor);
@@ -1421,7 +1448,12 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
             av.updateFaceAnimation(dt, elapsed, idx === 1, 0);
           });
         }
-        if (world.streetExpansion) {
+        if (
+          world.streetExpansion &&
+          (frameCounter % 20 === 0 || Math.hypot(playerState.x - lastStreamX, playerState.z - lastStreamZ) >= 4)
+        ) {
+          lastStreamX = playerState.x;
+          lastStreamZ = playerState.z;
           world.streetExpansion.updateStreaming(playerState.x, playerState.z, false);
         }
 
@@ -2661,10 +2693,7 @@ export const WorldViewport = React.forwardRef<WorldViewportHandle, WorldViewport
               }
               if (gaussianGlowPass) {
                 gaussianGlowPass.uniforms.uIntensity.value = (qTier === 'ultra' ? 0.22 : 0.14) * glow * (1 + nightFactor * 0.28);
-                gaussianGlowPass.uniforms.uResolution.value.set(
-                  Math.max(1, container.clientWidth),
-                  Math.max(1, container.clientHeight)
-                );
+                gaussianGlowPass.uniforms.uResolution.value.set(viewportW, viewportH);
               }
               composer.render();
             } catch {

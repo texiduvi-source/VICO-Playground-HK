@@ -780,11 +780,11 @@ export function buildTSTZone(maxAnisotropy: number, isSoftwareGl: boolean): TSTZ
   // Victoria Harbour Water (spans Z: 43 to 240)
   const waterMat = createWaterMaterial(isSoftwareGl);
   const waterMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(780, 260, isSoftwareGl ? 24 : 64, isSoftwareGl ? 18 : 40),
+    new THREE.PlaneGeometry(1180, 340, isSoftwareGl ? 24 : 56, isSoftwareGl ? 16 : 36),
     waterMat
   );
   waterMesh.rotation.x = -Math.PI / 2;
-  waterMesh.position.set(70, -0.45, 152);
+  waterMesh.position.set(60, -0.45, 168);
   waterMesh.receiveShadow = true;
   root.add(waterMesh);
 
@@ -871,102 +871,347 @@ export function buildTSTZone(maxAnisotropy: number, isSoftwareGl: boolean): TSTZ
   hkPierDeck.receiveShadow = true;
   root.add(hkPierDeck);
 
-  // Real-Scale 4-Lane Cable-Stayed Cross-Harbour Bridge (Kowloon Z=12 -> Harbour Clearance 15.5m -> HK Island Z=188)
+  // Realistic Hong Kong Cross-Harbour Cable-Stayed & Suspension Bridge (Kowloon Z=12 -> Harbour Clearance 15.5m -> HK Island Z=188)
   const bridgeGroup = new THREE.Group();
-  const bridgeConcreteMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.65, metalness: 0.2 });
-  const bridgeRailMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.45, metalness: 0.55 });
-  const bridgeCableMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.3, metalness: 0.75 });
-  const bridgeStripeMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.5 });
+  const bridgeConcreteMat = new THREE.MeshStandardMaterial({ color: '#d4dae2', roughness: 0.62, metalness: 0.14 });
+  const bridgeGirderMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.48, metalness: 0.72 });
+  const bridgeRailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.36, metalness: 0.68 });
+  const bridgeCableMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.24, metalness: 0.85 });
+  const bridgeFenderMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.65, metalness: 0.15 });
+  const bridgeStripeMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1 });
+  const bridgeWhiteStripeMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -1 });
+  const bridgeAccentNeonMat = new THREE.MeshStandardMaterial({ color: '#e0f2fe', emissive: '#38bdf8', emissiveIntensity: 0.55, roughness: 0.25 });
+  const bridgeLampHeadMat = new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fde047', emissiveIntensity: 1.4 });
+  const bridgeBeaconMat = new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#ef4444', emissiveIntensity: 1.9 });
+  const bridgeNavGreenMat = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.6 });
+  neonMaterials.push(bridgeAccentNeonMat, bridgeLampHeadMat);
 
-  for (let bz = 12; bz < 188; bz += 4) {
-    const z1 = bz;
-    const z2 = bz + 4;
+  const brUnitBox = new THREE.BoxGeometry(1, 1, 1);
+  const brUnitCyl = new THREE.CylinderGeometry(1, 1, 1, 6);
+  const brDummy = new THREE.Object3D();
+  const brUp = new THREE.Vector3(0, 1, 0);
+  const brDir = new THREE.Vector3();
+  const brQuat = new THREE.Quaternion();
+
+  const segStep = 4;
+  const segCount = Math.floor((188 - 12) / segStep);
+  const instSlab = new THREE.InstancedMesh(brUnitBox, bridgeConcreteMat, segCount);
+  const instGirder = new THREE.InstancedMesh(brUnitBox, bridgeGirderMat, segCount);
+  const instRoad = new THREE.InstancedMesh(brUnitBox, asphaltMat, segCount);
+  const instMedian = new THREE.InstancedMesh(brUnitBox, bridgeStripeMat, segCount);
+  const instCurb = new THREE.InstancedMesh(brUnitBox, sidewalkMat, segCount * 2);
+  const instBarrier = new THREE.InstancedMesh(brUnitBox, bridgeConcreteMat, segCount * 2);
+  const instRail = new THREE.InstancedMesh(brUnitBox, bridgeRailMat, segCount * 2);
+  const instLaneDash = new THREE.InstancedMesh(brUnitBox, bridgeWhiteStripeMat, segCount * 2);
+  const instRib = new THREE.InstancedMesh(brUnitBox, bridgeGirderMat, Math.floor(segCount / 2));
+  const instLampPole = new THREE.InstancedMesh(brUnitCyl, bridgeRailMat, Math.floor(segCount / 3) * 2);
+  const instLampArm = new THREE.InstancedMesh(brUnitBox, bridgeRailMat, Math.floor(segCount / 3) * 2);
+  const instLampHead = new THREE.InstancedMesh(brUnitBox, bridgeLampHeadMat, Math.floor(segCount / 3) * 2);
+
+  instSlab.receiveShadow = true;
+  instRoad.receiveShadow = true;
+
+  let ribIdx = 0;
+  let lampIdx = 0;
+  for (let i = 0; i < segCount; i++) {
+    const z1 = 12 + i * segStep;
+    const z2 = z1 + segStep;
+    const zMid = (z1 + z2) * 0.5;
     const y1 = bridgeDeckHeight(z1);
     const y2 = bridgeDeckHeight(z2);
+    const yMid = (y1 + y2) * 0.5;
     const dy = y2 - y1;
-    const segLen = Math.hypot(4, dy);
-    const pitch = Math.atan2(dy, 4);
+    const segLen = Math.hypot(segStep, dy);
+    const pitch = Math.atan2(dy, segStep);
 
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_HALF_W * 2, 0.75, segLen + 0.18), bridgeConcreteMat);
-    slab.position.set(BRIDGE_X_CENTER, (y1 + y2) / 2 - 0.36, (z1 + z2) / 2);
-    slab.rotation.x = -pitch;
-    slab.receiveShadow = true;
-    bridgeGroup.add(slab);
+    brDummy.rotation.set(-pitch, 0, 0);
 
-    const roadDeck = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.08, segLen + 0.16), asphaltMat);
-    roadDeck.position.set(BRIDGE_X_CENTER, (y1 + y2) / 2 + 0.03, (z1 + z2) / 2);
-    roadDeck.rotation.x = -pitch;
-    bridgeGroup.add(roadDeck);
+    brDummy.position.set(BRIDGE_X_CENTER, yMid - 0.36, zMid);
+    brDummy.scale.set(BRIDGE_HALF_W * 2, 0.72, segLen + 0.16);
+    brDummy.updateMatrix();
+    instSlab.setMatrixAt(i, brDummy.matrix);
 
-    // Center double-yellow median & twin sidewalks
-    const median = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, segLen), bridgeStripeMat);
-    median.position.set(BRIDGE_X_CENTER, (y1 + y2) / 2 + 0.08, (z1 + z2) / 2);
-    median.rotation.x = -pitch;
-    bridgeGroup.add(median);
+    brDummy.position.set(BRIDGE_X_CENTER, yMid - 1.15, zMid);
+    brDummy.scale.set(BRIDGE_HALF_W * 1.56, 0.92, segLen + 0.12);
+    brDummy.updateMatrix();
+    instGirder.setMatrixAt(i, brDummy.matrix);
 
-    for (const sideSign of [-1, 1]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.26, segLen + 0.12), sidewalkMat);
-      curb.position.set(BRIDGE_X_CENTER + sideSign * 7.55, (y1 + y2) / 2 + 0.14, (z1 + z2) / 2);
-      curb.rotation.x = -pitch;
-      const barrier = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.1, segLen + 0.12), bridgeRailMat);
-      barrier.position.set(BRIDGE_X_CENTER + sideSign * (BRIDGE_HALF_W - 0.12), (y1 + y2) / 2 + 0.65, (z1 + z2) / 2);
-      barrier.rotation.x = -pitch;
-      bridgeGroup.add(curb, barrier);
+    brDummy.position.set(BRIDGE_X_CENTER, yMid + 0.03, zMid);
+    brDummy.scale.set(13.2, 0.08, segLen + 0.14);
+    brDummy.updateMatrix();
+    instRoad.setMatrixAt(i, brDummy.matrix);
+
+    brDummy.position.set(BRIDGE_X_CENTER, yMid + 0.08, zMid);
+    brDummy.scale.set(0.32, 0.14, segLen);
+    brDummy.updateMatrix();
+    instMedian.setMatrixAt(i, brDummy.matrix);
+
+    if (i % 2 === 0 && ribIdx < instRib.count) {
+      brDummy.position.set(BRIDGE_X_CENTER, yMid - 1.25, zMid);
+      brDummy.scale.set(BRIDGE_HALF_W * 1.92, 1.15, 0.42);
+      brDummy.updateMatrix();
+      instRib.setMatrixAt(ribIdx++, brDummy.matrix);
     }
-  }
 
-  // Twin Cable-Stayed Bridge Pylons at Z = 66 and Z = 134 + Pier Columns + Stay Cables
-  for (const pz of [66, 134]) {
-    for (const sideX of [BRIDGE_X_CENTER - 8.2, BRIDGE_X_CENTER + 8.2]) {
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.85, 44, 2.2), bridgeConcreteMat);
-      pylon.position.set(sideX, 21.5, pz);
-      pylon.castShadow = true;
-      bridgeGroup.add(pylon);
-    }
-    const crossTop = new THREE.Mesh(new THREE.BoxGeometry(18.4, 2.1, 2.3), bridgeConcreteMat);
-    crossTop.position.set(BRIDGE_X_CENTER, 42.2, pz);
-    const beacon = new THREE.Mesh(
-      new THREE.SphereGeometry(0.55, 8, 8),
-      new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#ef4444', emissiveIntensity: 1.8 })
-    );
-    beacon.position.set(BRIDGE_X_CENTER, 43.8, pz);
-    bridgeGroup.add(crossTop, beacon);
+    for (let s = 0; s < 2; s++) {
+      const sideSign = s === 0 ? -1 : 1;
+      const idx2 = i * 2 + s;
 
-    // Steel stay cables anchored left & right along deck
-    for (const dz of [-24, -15, -7, 7, 15, 24]) {
-      const anchorZ = pz + dz;
-      const anchorY = bridgeDeckHeight(anchorZ) + 0.5;
-      const topY = 39.5;
-      const cLen = Math.hypot(topY - anchorY, Math.abs(dz));
-      const cTilt = Math.atan2(dz, topY - anchorY);
-      for (const sideX of [BRIDGE_X_CENTER - 7.9, BRIDGE_X_CENTER + 7.9]) {
-        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, cLen, 6), bridgeCableMat);
-        cable.position.set(sideX, (topY + anchorY) / 2, (pz + anchorZ) / 2);
-        cable.rotation.x = cTilt;
-        bridgeGroup.add(cable);
+      brDummy.position.set(BRIDGE_X_CENTER + sideSign * 7.55, yMid + 0.14, zMid);
+      brDummy.scale.set(1.75, 0.28, segLen + 0.12);
+      brDummy.updateMatrix();
+      instCurb.setMatrixAt(idx2, brDummy.matrix);
+
+      brDummy.position.set(BRIDGE_X_CENTER + sideSign * (BRIDGE_HALF_W - 0.22), yMid + 0.56, zMid);
+      brDummy.scale.set(0.42, 0.92, segLen + 0.12);
+      brDummy.updateMatrix();
+      instBarrier.setMatrixAt(idx2, brDummy.matrix);
+
+      brDummy.position.set(BRIDGE_X_CENTER + sideSign * (BRIDGE_HALF_W - 0.16), yMid + 1.22, zMid);
+      brDummy.scale.set(0.14, 0.14, segLen + 0.12);
+      brDummy.updateMatrix();
+      instRail.setMatrixAt(idx2, brDummy.matrix);
+
+      brDummy.position.set(BRIDGE_X_CENTER + sideSign * 3.45, yMid + 0.075, zMid);
+      brDummy.scale.set(0.18, 0.04, segLen * 0.52);
+      brDummy.updateMatrix();
+      instLaneDash.setMatrixAt(idx2, brDummy.matrix);
+
+      if (i % 3 === 1 && lampIdx < instLampPole.count) {
+        const px = BRIDGE_X_CENTER + sideSign * (BRIDGE_HALF_W - 0.35);
+        brDummy.rotation.set(0, 0, 0);
+        brDummy.position.set(px, yMid + 3.85, zMid);
+        brDummy.scale.set(0.09, 6.2, 0.09);
+        brDummy.updateMatrix();
+        instLampPole.setMatrixAt(lampIdx, brDummy.matrix);
+
+        brDummy.position.set(px - sideSign * 0.85, yMid + 6.9, zMid);
+        brDummy.scale.set(1.75, 0.1, 0.1);
+        brDummy.updateMatrix();
+        instLampArm.setMatrixAt(lampIdx, brDummy.matrix);
+
+        brDummy.position.set(px - sideSign * 1.55, yMid + 6.82, zMid);
+        brDummy.scale.set(0.55, 0.12, 0.28);
+        brDummy.updateMatrix();
+        instLampHead.setMatrixAt(lampIdx, brDummy.matrix);
+        lampIdx++;
       }
     }
   }
-  for (const colZ of [40, 66, 100, 134, 160]) {
-    const deckY = bridgeDeckHeight(colZ);
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(12.2, deckY + 1.2, 2.4), bridgeConcreteMat);
-    pier.position.set(BRIDGE_X_CENTER, deckY / 2 - 0.5, colZ);
-    bridgeGroup.add(pier);
+  instRib.count = ribIdx;
+  instLampPole.count = lampIdx;
+  instLampArm.count = lampIdx;
+  instLampHead.count = lampIdx;
+  const allBridgeInsts = [
+    instSlab,
+    instGirder,
+    instRoad,
+    instMedian,
+    instCurb,
+    instBarrier,
+    instRail,
+    instLaneDash,
+    instRib,
+    instLampPole,
+    instLampArm,
+    instLampHead,
+  ];
+  for (const im of allBridgeInsts) {
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    bridgeGroup.add(im);
   }
-  const bridgeSignTex = createBilingualSignTexture(
-    '維港過海大橋 · 中環 / 北角',
-    'CROSS-HARBOUR BRIDGE · HK ISLAND',
-    '#064e3b',
-    '#fef08a',
-    '#f8fafc',
-    maxAnisotropy
-  );
-  const bridgeGantry = new THREE.Mesh(
-    new THREE.BoxGeometry(14.5, 1.8, 0.35),
-    new THREE.MeshStandardMaterial({ map: bridgeSignTex, emissiveMap: bridgeSignTex, emissive: '#ffffff', emissiveIntensity: 0.6 })
-  );
-  bridgeGantry.position.set(BRIDGE_X_CENTER, 5.4, 18);
-  bridgeGroup.add(bridgeGantry);
+
+  // Twin Architectural H-Frame Tapered Pylons with Caisson Foundations & Navigation Beacons
+  const stayCablePairs: Array<{ x1: number; y1: number; z1: number; x2: number; y2: number; z2: number }> = [];
+  const pylonZPositions = [66, 134];
+  for (const pz of pylonZPositions) {
+    const caisson = new THREE.Mesh(new THREE.BoxGeometry(22.5, 4.8, 7.2), bridgeConcreteMat);
+    caisson.position.set(BRIDGE_X_CENTER, -0.4, pz);
+    const fender = new THREE.Mesh(new THREE.BoxGeometry(23.1, 1.1, 7.8), bridgeFenderMat);
+    fender.position.set(BRIDGE_X_CENTER, 0.65, pz);
+    bridgeGroup.add(caisson, fender);
+
+    for (const sideSign of [-1, 1]) {
+      const baseX = BRIDGE_X_CENTER + sideSign * 9.0;
+      const topX = BRIDGE_X_CENTER + sideSign * 7.6;
+      const legMesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 49.5, 2.8), bridgeConcreteMat);
+      legMesh.position.set((baseX + topX) * 0.5, 24.4, pz);
+      legMesh.rotation.z = sideSign * 0.032;
+      legMesh.castShadow = true;
+
+      const legLower = new THREE.Mesh(new THREE.BoxGeometry(2.65, 19.5, 3.6), bridgeConcreteMat);
+      legLower.position.set(baseX, 9.2, pz);
+
+      const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 44, 0.24), bridgeAccentNeonMat);
+      ledStrip.position.set((baseX + topX) * 0.5 - sideSign * 0.95, 24.8, pz + (pz === 66 ? 1.48 : -1.48));
+
+      const saddle = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 3.2), bridgeGirderMat);
+      saddle.position.set(topX, 49.2, pz);
+
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.46, 8, 8), bridgeBeaconMat);
+      beacon.position.set(topX, 51.0, pz);
+
+      const navLight = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 6), sideSign === -1 ? bridgeBeaconMat : bridgeNavGreenMat);
+      navLight.position.set(BRIDGE_X_CENTER + sideSign * 11.4, 1.8, pz + (pz === 66 ? -3.7 : 3.7));
+
+      bridgeGroup.add(legMesh, legLower, ledStrip, saddle, beacon, navLight);
+    }
+
+    const portalLow = new THREE.Mesh(new THREE.BoxGeometry(19.6, 2.2, 3.1), bridgeConcreteMat);
+    portalLow.position.set(BRIDGE_X_CENTER, 13.6, pz);
+    const portalMid = new THREE.Mesh(new THREE.BoxGeometry(17.8, 2.0, 2.6), bridgeConcreteMat);
+    portalMid.position.set(BRIDGE_X_CENTER, 32.5, pz);
+    const portalTop = new THREE.Mesh(new THREE.BoxGeometry(16.8, 2.6, 2.9), bridgeConcreteMat);
+    portalTop.position.set(BRIDGE_X_CENTER, 46.8, pz);
+    const crownStrip = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.35, 3.08), bridgeAccentNeonMat);
+    crownStrip.position.set(BRIDGE_X_CENTER, 47.4, pz);
+    bridgeGroup.add(portalLow, portalMid, portalTop, crownStrip);
+
+    // Fanned steel stay cables anchored from pylon saddle to deck sockets
+    for (const dz of [-30, -23, -16, -9, 9, 16, 23, 30]) {
+      const anchorZ = pz + dz;
+      if (anchorZ < 14 || anchorZ > 186) continue;
+      const anchorY = bridgeDeckHeight(anchorZ) + 0.55;
+      const saddleY = 44.5 - Math.abs(dz) * 0.22;
+      for (const sideSign of [-1, 1]) {
+        stayCablePairs.push({
+          x1: BRIDGE_X_CENTER + sideSign * 7.7,
+          y1: saddleY,
+          z1: pz,
+          x2: BRIDGE_X_CENTER + sideSign * 8.15,
+          y2: anchorY,
+          z2: anchorZ,
+        });
+      }
+    }
+  }
+
+  // Main catenary suspension cables + anchorages + vertical hanger rods
+  const hangerSpecs: Array<{ x: number; y1: number; y2: number; z: number }> = [];
+  const mainCableYAt = (zVal: number): number => {
+    if (zVal <= 66) {
+      const t = (66 - zVal) / 54;
+      return THREE.MathUtils.lerp(48.8, 2.2, t * t);
+    }
+    if (zVal >= 134) {
+      const t = (zVal - 134) / 54;
+      return THREE.MathUtils.lerp(48.8, 2.2, t * t);
+    }
+    const u = (zVal - 100) / 34;
+    return 19.6 + 29.2 * u * u;
+  };
+  for (const sideSign of [-1, 1]) {
+    const cablePts: THREE.Vector3[] = [];
+    for (let cz = 12; cz <= 188; cz += 4) {
+      const cx =
+        cz > 66 && cz < 134
+          ? BRIDGE_X_CENTER + sideSign * 7.75
+          : BRIDGE_X_CENTER + sideSign * THREE.MathUtils.lerp(7.75, 8.3, Math.min(1, Math.abs(cz - (cz <= 66 ? 66 : 134)) / 54));
+      cablePts.push(new THREE.Vector3(cx, mainCableYAt(cz), cz));
+      if (cz >= 20 && cz <= 180 && cz % 8 === 0 && cz !== 66 && cz !== 134) {
+        const deckY = bridgeDeckHeight(cz) + 0.55;
+        const cY = mainCableYAt(cz);
+        if (cY - deckY > 1.2) {
+          hangerSpecs.push({ x: cx, y1: deckY, y2: cY, z: cz });
+        }
+      }
+    }
+    const catCurve = new THREE.CatmullRomCurve3(cablePts);
+    const catMesh = new THREE.Mesh(new THREE.TubeGeometry(catCurve, 44, 0.24, 6, false), bridgeCableMat);
+    bridgeGroup.add(catMesh);
+
+    for (const anchZ of [12, 188]) {
+      const anchBlock = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 5.2), bridgeConcreteMat);
+      anchBlock.position.set(BRIDGE_X_CENTER + sideSign * 8.3, 1.4, anchZ);
+      bridgeGroup.add(anchBlock);
+    }
+  }
+
+  // Instanced stay cables, anchor sockets & vertical suspender hangers
+  if (stayCablePairs.length > 0) {
+    const instStays = new THREE.InstancedMesh(brUnitCyl, bridgeCableMat, stayCablePairs.length);
+    const instSockets = new THREE.InstancedMesh(brUnitCyl, bridgeGirderMat, stayCablePairs.length);
+    for (let i = 0; i < stayCablePairs.length; i++) {
+      const sc = stayCablePairs[i];
+      brDir.set(sc.x2 - sc.x1, sc.y2 - sc.y1, sc.z2 - sc.z1);
+      const len = brDir.length();
+      brDir.normalize();
+      brQuat.setFromUnitVectors(brUp, brDir);
+      brDummy.position.set((sc.x1 + sc.x2) * 0.5, (sc.y1 + sc.y2) * 0.5, (sc.z1 + sc.z2) * 0.5);
+      brDummy.quaternion.copy(brQuat);
+      brDummy.scale.set(0.065, len, 0.065);
+      brDummy.updateMatrix();
+      instStays.setMatrixAt(i, brDummy.matrix);
+
+      brDummy.position.set(sc.x2, sc.y2 + 0.15, sc.z2);
+      brDummy.quaternion.set(0, 0, 0, 1);
+      brDummy.scale.set(0.22, 0.9, 0.22);
+      brDummy.updateMatrix();
+      instSockets.setMatrixAt(i, brDummy.matrix);
+    }
+    instStays.instanceMatrix.needsUpdate = true;
+    instStays.computeBoundingSphere();
+    instSockets.instanceMatrix.needsUpdate = true;
+    instSockets.computeBoundingSphere();
+    bridgeGroup.add(instStays, instSockets);
+  }
+
+  if (hangerSpecs.length > 0) {
+    const instHangers = new THREE.InstancedMesh(brUnitCyl, bridgeCableMat, hangerSpecs.length);
+    for (let i = 0; i < hangerSpecs.length; i++) {
+      const h = hangerSpecs[i];
+      const len = h.y2 - h.y1;
+      brDummy.position.set(h.x, (h.y1 + h.y2) * 0.5, h.z);
+      brDummy.quaternion.set(0, 0, 0, 1);
+      brDummy.scale.set(0.045, len, 0.045);
+      brDummy.updateMatrix();
+      instHangers.setMatrixAt(i, brDummy.matrix);
+    }
+    instHangers.instanceMatrix.needsUpdate = true;
+    instHangers.computeBoundingSphere();
+    bridgeGroup.add(instHangers);
+  }
+
+  // Intermediate marine concrete piers with twin shafts & fender pile caps
+  for (const colZ of [40, 100, 160]) {
+    const deckY = bridgeDeckHeight(colZ);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(16.8, 1.8, 4.4), bridgeConcreteMat);
+    cap.position.set(BRIDGE_X_CENTER, 0.2, colZ);
+    const fender = new THREE.Mesh(new THREE.BoxGeometry(17.4, 0.85, 5.0), bridgeFenderMat);
+    fender.position.set(BRIDGE_X_CENTER, 0.65, colZ);
+    bridgeGroup.add(cap, fender);
+    for (const s of [-5.2, 5.2]) {
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(2.4, Math.max(2, deckY), 2.6), bridgeConcreteMat);
+      shaft.position.set(BRIDGE_X_CENTER + s, deckY * 0.5 - 0.5, colZ);
+      bridgeGroup.add(shaft);
+    }
+  }
+
+  // Twin Bilingual Electronic Highway Gantries (Kowloon & HK Island approaches)
+  const addBridgeGantry = (gz: number, zhText: string, enText: string, rotY: number) => {
+    const gWrap = new THREE.Group();
+    const deckY = bridgeDeckHeight(gz);
+    gWrap.position.set(BRIDGE_X_CENTER, deckY, gz);
+    gWrap.rotation.y = rotY;
+    for (const side of [-8.2, 8.2]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 7.2, 0.45), bridgeGirderMat);
+      leg.position.set(side, 3.6, 0);
+      gWrap.add(leg);
+    }
+    const truss = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.45, 0.45), bridgeGirderMat);
+    truss.position.set(0, 6.2, 0);
+    const signTex = createBilingualSignTexture(zhText, enText, '#064e3b', '#fef08a', '#f8fafc', maxAnisotropy);
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(14.5, 1.9, 0.35),
+      new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: '#ffffff', emissiveIntensity: 0.65 })
+    );
+    board.position.set(0, 5.8, 0);
+    gWrap.add(truss, board);
+    bridgeGroup.add(gWrap);
+  };
+  addBridgeGantry(18, '維港過海大橋 · 中環 / 北角', 'CROSS-HARBOUR BRIDGE · HK ISLAND', 0);
+  addBridgeGantry(182, '維港過海大橋 · 尖沙咀 / 九龍', 'CROSS-HARBOUR BRIDGE · KOWLOON', Math.PI);
   root.add(bridgeGroup);
 
   // Bridge Side Parapet Colliders (open at Z <= 14 Kowloon & Z >= 186 HK Island)
@@ -5679,20 +5924,22 @@ export function buildTSTZone(maxAnisotropy: number, isSoftwareGl: boolean): TSTZ
       }
     }
 
-    if ((z >= 157 || onCentralPiers || onWanChaiPier || onCwbBreakwater || onNorthPointPier) && z <= 415 && x >= -210 && x <= 362) {
+    if ((z >= 157 || onCentralPiers || onWanChaiPier || onCwbBreakwater || onNorthPointPier) && z <= 462 && x >= -322 && x <= 448) {
       let hkLandmark = 'Hong Kong Island · Central Pier & Noria';
       if (onNorthPointPier) hkLandmark = 'North Point Ferry Pier (北角碼頭 · ⇄ Central / Hung Hom)';
       else if (onCentralPiers) hkLandmark = 'Central Ferry Piers (中環碼頭 2-10 · ⇄ North Point)';
       else if (onWanChaiPier) hkLandmark = 'Wan Chai Ferry Pier (灣仔渡輪碼頭)';
       else if (onCwbBreakwater) hkLandmark = 'Causeway Bay Typhoon Shelter · Noon Day Gun';
+      else if (x >= 355) hkLandmark = 'Tai Koo & Shau Kei Wan Ext. (太古 / 筲箕灣)';
       else if (x >= 312) hkLandmark = 'Quarry Bay · Cityplaza Taikoo Shing (太古城中心)';
       else if (x >= 234 && z >= 252 && z <= 270) hkLandmark = 'Electric Road · North Point East (電氣道)';
       else if (x >= 234) hkLandmark = "North Point (北角 · 春秧街 / 北角匯 / 英皇道)";
       else if (x >= 210) hkLandmark = 'Fortress Hill (炮台山 · 油街實現 / 友邦廣場)';
       else if (x >= 162) hkLandmark = 'Causeway Bay (銅鑼灣 · SOGO / 時代廣場 / 維園)';
       else if (x >= 96 && z < 175) hkLandmark = 'Wan Chai · Golden Bauhinia Square (金紫荊廣場)';
+      else if (x <= -225) hkLandmark = 'Sai Ying Pun & Kennedy Town (西營盤 / 堅尼地城)';
       else if (x <= -160) hkLandmark = 'Sheung Wan · Western Market (上環西港城)';
-      else if (z >= 370) hkLandmark = 'Victoria Peak Mountain Base (太平山頂山腳 · 山頂纜車)';
+      else if (z >= 370) hkLandmark = 'Mid-Levels & Happy Valley Upper Blvd (半山 / 跑馬地)';
       else if (z >= 286) hkLandmark = 'Mid-Levels Circular Blvd (半山環迴路 · HK Island)';
       else if (z >= 250 && z < 268) hkLandmark = 'Hollywood Road · Mid-Levels (荷李活道)';
       else if (x <= -32 && x >= -72 && z >= 176 && z <= 200) hkLandmark = 'IFC Mall Central (國際金融中心商場)';
@@ -5754,6 +6001,10 @@ export function buildTSTZone(maxAnisotropy: number, isSoftwareGl: boolean): TSTZ
       landmark = 'Cheong Wan Rd · Hung Hom Station (暢運道 · 紅磡站)';
     } else if (x >= 158) {
       landmark = 'Tsim Sha Tsui East · Hung Hom (紅磡體育館)';
+    } else if (z < -190) {
+      landmark = 'Jordan · Nathan Rd North & Temple St (佐敦 / 廟街)';
+    } else if (x <= -175) {
+      landmark = 'West Kowloon Cultural Promenade (西九龍海濱)';
     } else if (z < -176) {
       landmark = 'Kimberley Road · Knutsford Terrace (金巴利道)';
     } else if (x <= -144 && x >= -162) {
@@ -6250,7 +6501,17 @@ export function buildTSTZone(maxAnisotropy: number, isSoftwareGl: boolean): TSTZ
     lightGlowMultiplier = THREE.MathUtils.clamp(level, 0.2, 2.2);
   };
 
+  let lastAppliedNightFactor = -1;
+  let lastAppliedGlow = -1;
   const setDayNightVisuals = (nightFactor: number) => {
+    if (
+      Math.abs(nightFactor - lastAppliedNightFactor) < 0.008 &&
+      Math.abs(lightGlowMultiplier - lastAppliedGlow) < 0.008
+    ) {
+      return;
+    }
+    lastAppliedNightFactor = nightFactor;
+    lastAppliedGlow = lightGlowMultiplier;
     lampLights.forEach((pl) => {
       pl.intensity = nightFactor * 1.95 * lightGlowMultiplier;
     });
@@ -6282,8 +6543,9 @@ export function buildTSTZone(maxAnisotropy: number, isSoftwareGl: boolean): TSTZ
   };
 
   let lastLedUpdateAt = -1;
+  const lastLedTextByScreen = new Map<object, string>();
   const updateBusStopLedScreens = (elapsed: number) => {
-    if (elapsed - lastLedUpdateAt < 0.45) return;
+    if (elapsed - lastLedUpdateAt < 1.0) return;
     lastLedUpdateAt = elapsed;
 
     for (const scr of busStopScreens) {
@@ -6332,6 +6594,10 @@ export function buildTSTZone(maxAnisotropy: number, isSoftwareGl: boolean): TSTZ
           statusColor = '#fbbf24';
         }
       }
+
+      const cacheKey = `${statusLine}|${statusColor}`;
+      if (lastLedTextByScreen.get(scr) === cacheKey) continue;
+      lastLedTextByScreen.set(scr, cacheKey);
 
       const { ctx, canvas, tex } = scr;
       ctx.fillStyle = '#070b14';
